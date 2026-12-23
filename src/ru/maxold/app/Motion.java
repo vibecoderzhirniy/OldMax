@@ -1,0 +1,42 @@
+package ru.maxold.app;
+
+import android.view.View;
+import android.view.animation.*;
+
+/** View Animation API без снимков экрана и аппаратных слоёв. */
+final class Motion {
+    static final String[] LABELS = {"Выключены", "Лёгкие", "Плавные"};
+    private static final int SELF = Animation.RELATIVE_TO_SELF;
+
+    static void screen(View view, int level, int direction, boolean chat) {
+        if (level == 0) return;
+        boolean lite = level == 1;
+        float distance = direction * (lite ? .09f : chat ? .56f : .23f);
+        AnimationSet set = new AnimationSet(true);
+        set.addAnimation(new TranslateAnimation(SELF,distance,SELF,0,SELF,0,SELF,0));
+        if (!lite) set.addAnimation(new ScaleAnimation(.96f,1,.96f,1,SELF,direction > 0 ? 1f : 0f,SELF,.46f));
+        set.setDuration(lite ? 125 : chat ? 265 : 215);
+        set.setInterpolator(new DecelerateInterpolator(lite ? 1f : 1.65f));
+        view.startAnimation(set);
+    }
+
+    static void lift(View view, int level, boolean right) {
+        if (level == 0 || view == null) return;
+        AnimationSet set = new AnimationSet(true);
+        set.addAnimation(new TranslateAnimation(0,0,Skin.dp(view.getContext(),level == 1 ? 7 : 18),0));
+        if (level == 2) {
+            set.addAnimation(new ScaleAnimation(.88f,1,.90f,1,SELF,right ? .9f : .1f,SELF,1));
+            set.setInterpolator(new OvershootInterpolator(.85f));
+        } else set.setInterpolator(new DecelerateInterpolator());
+        set.setDuration(level == 1 ? 110 : 235);
+        view.startAnimation(set);
+    }
+
+    static void tab(View v, int level) {
+        if (level != 2) return;
+        Animation a = new ScaleAnimation(.84f,1,.85f,1,SELF,.5f,SELF,.5f);
+        a.setDuration(230);
+        a.setInterpolator(new OvershootInterpolator(1.65f));
+        v.startAnimation(a);
+    }
+}
