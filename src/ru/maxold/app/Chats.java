@@ -10,7 +10,6 @@ import java.io.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import org.json.JSONObject;
-import org.json.JSONArray;
 import static ru.maxold.app.MaxPacket.map;
 
 /** Вкладки, список чатов, переписка и отправка фото. Методы экрана вызываются в UI-потоке. */
@@ -229,8 +228,7 @@ final class Chats {
                     badge.setTypeface(Typeface.DEFAULT_BOLD);
                     int[] c = {0xffd2691c, 0xff3f9a52, 0xff3f78b5, 0xff9a52a8};
                     int base = c[(r.name.hashCode() & 0x7fffffff) % 4];
-                    badge.setBackgroundDrawable(Skin.glossy(ui,
-                            new int[] {base | 0x00404040, base, base & 0xffc0c0c0, base}, 6, 0xff557766));
+                    badge.setBackgroundDrawable(Skin.avatar(ui, base));
                     LinearLayout.LayoutParams b = new LinearLayout.LayoutParams(
                             Skin.dp(ui, 42), Skin.dp(ui, 42));
                     b.rightMargin = Skin.dp(ui, 10);
@@ -807,7 +805,7 @@ final class Chats {
                     if (row.chat == null) return false;
                     final String key = String.valueOf(row.chat.get("id"));
                     final boolean pinned = pins.getBoolean(key, false);
-                    new android.app.AlertDialog.Builder(ui).setTitle(row.name)
+                    Skin.dialog(ui).setTitle(row.name)
                         .setItems(new String[]{pinned ? "Открепить" : "Закрепить"},
                             new android.content.DialogInterface.OnClickListener() {
                                 public void onClick(android.content.DialogInterface d, int index) {
@@ -827,7 +825,7 @@ final class Chats {
     }
 
     private void newChatMenu() {
-        new android.app.AlertDialog.Builder(ui).setTitle("Новый чат")
+        Skin.dialog(ui).setTitle("Новый чат")
             .setItems(new String[]{"Найти по номеру", "Создать группу", "Создать канал", "Открыть приглашение"},
             new android.content.DialogInterface.OnClickListener() {
                 public void onClick(android.content.DialogInterface d,int index) { newChatDialog(index); }
@@ -849,7 +847,7 @@ final class Chats {
         form.addView(Skin.text(ui,invite ? "Вставьте ссылку. Перед вступлением появится подтверждение."
                 : phone ? "Введите номер с кодом страны. Контакт не будет добавлен."
                 : "Сначала только вы. Других участников можно пригласить по ссылке.",12,Skin.INK));
-        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(ui)
+        final android.app.AlertDialog dialog = Skin.dialog(ui)
                 .setTitle(invite ? "Приглашение" : phone ? "Поиск по номеру" : action == 1 ? "Новая группа" : "Новый канал")
                 .setView(form).setPositiveButton(invite ? "Открыть" : phone ? "Найти" : "Создать",null)
                 .setNegativeButton("Отмена",null).create();
@@ -902,7 +900,7 @@ final class Chats {
                         if (ui.isFinishing()) return;
                         progress.dismiss();
                         if (chat == null || chat.get("id") == null) {
-                            new android.app.AlertDialog.Builder(ui).setMessage(error).setPositiveButton("ОК",null).show();
+                            Skin.dialog(ui).setMessage(error).setPositiveButton("ОК",null).show();
                             refreshList();
                             return;
                         }
@@ -946,7 +944,7 @@ final class Chats {
                         if (!progress.isShowing() || ui.isFinishing()) return;
                         progress.dismiss();
                         if (chat == null || chat.get("id") == null) {
-                            new android.app.AlertDialog.Builder(ui).setTitle("Приглашение")
+                            Skin.dialog(ui).setTitle("Приглашение")
                                 .setMessage(join ? "MAX не подтвердил вступление. Проверьте список чатов."
                                         : "Не удалось открыть приглашение. Проверьте ссылку и подключение.")
                                 .setPositiveButton("Копировать",new android.content.DialogInterface.OnClickListener() {
@@ -959,7 +957,7 @@ final class Chats {
                             Map<?,?> local = (Map<?,?>)o;
                             if (chat.get("id").equals(local.get("id"))) { showChat(local); return; }
                         }
-                        new android.app.AlertDialog.Builder(ui).setTitle(title(chat))
+                        Skin.dialog(ui).setTitle(title(chat))
                             .setMessage("Вступить в этот чат?")
                             .setPositiveButton("Вступить",new android.content.DialogInterface.OnClickListener() {
                                 public void onClick(android.content.DialogInterface d,int which) {
@@ -998,7 +996,7 @@ final class Chats {
                 ui.runOnUiThread(new Runnable() {
                     public void run() {
                         if (current != chat || ui.isFinishing()) return;
-                        android.app.AlertDialog.Builder popup = new android.app.AlertDialog.Builder(ui)
+                        android.app.AlertDialog.Builder popup = Skin.dialog(ui)
                                 .setTitle(title(chat)).setNegativeButton("Закрыть",null);
                         if (link == null) popup.setMessage("Ссылка пока недоступна. Попробуйте позже через меню чата.");
                         else popup.setMessage(link).setPositiveButton("Копировать",new android.content.DialogInterface.OnClickListener() {
@@ -1048,7 +1046,7 @@ final class Chats {
                     public void run() {
                         if (!wait.isShowing() || ui.isFinishing()) return;
                         wait.dismiss();
-                        android.app.AlertDialog.Builder result = new android.app.AlertDialog.Builder(ui)
+                        android.app.AlertDialog.Builder result = Skin.dialog(ui)
                                 .setTitle("Поиск в MAX").setNegativeButton("Закрыть", null);
                         if (rows.isEmpty()) {
                             result.setMessage(error ? "Не удалось выполнить поиск. Попробуйте позже."
@@ -1103,7 +1101,7 @@ final class Chats {
                 Skin.GLASS, 0xff5b8fc4, 14);
         anim.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                new android.app.AlertDialog.Builder(ui).setTitle("Анимации")
+                Skin.dialog(ui).setTitle("Анимации")
                     .setSingleChoiceItems(new String[]{"Выключены","Лёгкие · слабый телефон","Плавные · обычный телефон"},
                         ui.motion(),new android.content.DialogInterface.OnClickListener() {
                             public void onClick(android.content.DialogInterface d,int index) {
@@ -1139,7 +1137,7 @@ final class Chats {
                 Skin.GREEN,0xff3f8a2a,14);
         style.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                new android.app.AlertDialog.Builder(ui).setTitle("Оформление")
+                Skin.dialog(ui).setTitle("Оформление")
                     .setSingleChoiceItems(new String[]{"Aero","Material 3 Expressive"},Skin.material ? 1 : 0,
                         new android.content.DialogInterface.OnClickListener() {
                             public void onClick(android.content.DialogInterface d, int index) {
@@ -1208,10 +1206,10 @@ final class Chats {
         author.setBackgroundDrawable(Skin.glossy(ui, Skin.GREEN, 10, 0xff3f8a2a));
         Skin.pad(author, 8, 12);
         TextView authorTitle = Skin.text(ui, "Автор проекта", 12, 0xffffffff);
-        authorTitle.setShadowLayer(1, 0, 1, 0xff2c6a14);
+        if (!Skin.material) authorTitle.setShadowLayer(1, 0, 1, 0xff2c6a14);
         TextView authorLink = Skin.text(ui, "Telegram-канал: vibecoderzhirniy", 15, 0xffffffff);
         authorLink.setTypeface(Typeface.DEFAULT_BOLD);
-        authorLink.setShadowLayer(1, 0, 1, 0xff2c6a14);
+        if (!Skin.material) authorLink.setShadowLayer(1, 0, 1, 0xff2c6a14);
         author.addView(authorTitle);
         author.addView(authorLink);
         author.setOnClickListener(new View.OnClickListener() {
@@ -1264,7 +1262,7 @@ final class Chats {
             public void onClick(View v) { showMain(0); }
         }, "•••", new View.OnClickListener() {
             public void onClick(View v) {
-                new android.app.AlertDialog.Builder(ui).setItems(
+                Skin.dialog(ui).setItems(
                     admin == null ?
                     new String[]{"Поиск в переписке", "К последнему сообщению", "Обновить"} :
                     new String[]{"Поиск в переписке", "К последнему сообщению", "Обновить", "Ссылка на чат", "Управление и участники"},
@@ -1509,7 +1507,7 @@ panel.addView(voice);
         final EditText field = new EditText(ui);
         field.setSingleLine(true);
         field.setHint("Текст сообщения");
-        new android.app.AlertDialog.Builder(ui).setTitle("Поиск по загруженным сообщениям")
+        Skin.dialog(ui).setTitle("Поиск по загруженным сообщениям")
             .setView(field).setNegativeButton("Отмена", null)
             .setPositiveButton("Найти", new android.content.DialogInterface.OnClickListener() {
                 public void onClick(android.content.DialogInterface d, int which) {
@@ -1529,7 +1527,7 @@ panel.addView(voice);
                                 Math.min(row.text.length(), start + 96)).replace('\n', ' '));
                     }
                     if (ids.isEmpty()) { toast("Ничего не найдено"); return; }
-                    new android.app.AlertDialog.Builder(ui).setTitle("Найдено: " + ids.size())
+                    Skin.dialog(ui).setTitle("Найдено: " + ids.size())
                         .setItems(hits.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
                             public void onClick(android.content.DialogInterface dialog, int index) {
                                 if (target != messages) return;
@@ -1574,8 +1572,24 @@ panel.addView(voice);
         }).start();
     }
 
-        /** Загружает OGG голосовое через multipart и отправляет AUDIO по audioId. */
-        /** Загружает OGG сырыми байтами и отправляет AUDIO с audioId и token. */
+    static Map<?, ?> voiceSlot(MaxPacket client) throws IOException {
+        Map<?, ?> response = client.request(82, map("uploaderType", (byte) 1,
+                "type", (byte) 2, "count", (byte) 1));
+        Object slots = response.get("info");
+        if (slots instanceof List) {
+            for (Object item : (List<?>) slots) {
+                if (!(item instanceof Map)) continue;
+                Map<?, ?> slot = (Map<?, ?>) item;
+                Object url = slot.get("url");
+                Object token = slot.get("token");
+                if (url instanceof String && ((String) url).startsWith("https://")
+                        && token instanceof String && !((String) token).isEmpty()) return slot;
+            }
+        }
+        throw new IOException("MAX не выдал адрес и токен загрузки голосового");
+    }
+
+    /** Загружает Ogg Opus и отправляет сообщение с токеном загрузки. */
     private void uploadVoice(final Object chatId, final byte[] ogg,
                              final int durationMs, final byte[] wave) {
         new Thread(new Runnable() {
@@ -1591,55 +1605,24 @@ panel.addView(voice);
                         throw new IOException("Waveform должен содержать 80 байт");
 
                     step = "запрос 82 (слот загрузки)";
-                    Map<?, ?> slot = null;
-                    Object[][] variants = {
-                            {"count", (short) 1, "type", (short) 2, "uploaderType", (short) 1},
-                            {"count", 1, "type", (short) 2, "uploaderType", (short) 1},
-                            {"count", 1, "type", (short) 2},
-                            {"count", 1}};
-                    for (int i = 0; i < variants.length && slot == null; i++) {
-                        try {
-                            slot = ui.client().request(82, map(variants[i]));
-                        } catch (MaxPacket.MaxError e) {
-                            if (i == variants.length - 1) throw e;
-                        }
-                    }
-                    Object urlValue = findField(slot, "url");
-                    String url = urlValue == null ? "" : String.valueOf(urlValue);
-                    if (url.length() == 0 || "null".equals(url)) {
-                        throw new IOException("MAX не вернул URL загрузки аудио: " + slot);
-                    }
-                    Object idValue = findField(slot, "videoId");
-                    if (idValue == null) idValue = findField(slot, "audioId");
-                    Object tokenValue = findField(slot, "token");
+                    Map<?, ?> slot = voiceSlot(ui.client());
 
                     step = "загрузка файла";
-                    byte[] answer = Raw.post(ui, url, "application/octet-stream",
-                            "Content-Disposition: attachment; filename=voice.ogg\r\n"
+                    byte[] answer = Raw.post(ui, (String) slot.get("url"), "application/octet-stream",
+                            "Content-Disposition: attachment; filename=" + System.currentTimeMillis() + "\r\n"
                                     + "Content-Range: bytes 0-" + (ogg.length - 1) + "/" + ogg.length + "\r\n",
                             ogg);
-                    String responseText = new String(answer, "UTF-8").trim();
-                    if (responseText.startsWith("{")) {
-                        JSONObject response = new JSONObject(responseText);
-                        if (idValue == null) idValue = findJsonField(response, "audioId");
-                        if (idValue == null) idValue = findJsonField(response, "videoId");
-                        if (tokenValue == null) tokenValue = findJsonField(response, "token");
+                    String response = new String(answer, "UTF-8");
+                    if (response.contains("error_msg") || response.contains("error_code")) {
+                        throw new IOException("Сервер загрузки отклонил голосовое");
                     }
-                    if (idValue == null) {
-                        throw new IOException("Не найден audioId/videoId. Ответ загрузки: "
-                                + responseText + "; слот: " + slot);
-                    }
-                    long audioId = idValue instanceof Number
-                            ? ((Number) idValue).longValue() : Long.parseLong(String.valueOf(idValue));
 
                     step = "сообщение 64";
-                    Map<String, Object> attach = map("_type", "AUDIO", "audioId", audioId);
-                    if (tokenValue != null) attach.put("token", String.valueOf(tokenValue));
-                    attach.put("duration", durationMs);
-                    attach.put("wave", wave);
+                    Map<String, Object> attach = map("_type", "AUDIO", "token", slot.get("token"),
+                            "duration", durationMs, "wave", wave);
                     List<Object> attaches = new ArrayList<Object>();
                     attaches.add(attach);
-                    Map<String, Object> message = map("text", "", "cid", System.currentTimeMillis(),
+                    Map<String, Object> message = map("text", "", "cid", -System.currentTimeMillis(),
                             "elements", new ArrayList<Object>(), "attaches", attaches);
                     for (int attempt = 0; ; attempt++) {
                         try {
@@ -1751,6 +1734,11 @@ panel.addView(voice);
 
         ScrollView scroll = new ScrollView(ui);
         scroll.addView(box);
+        if (Skin.material) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            box.setBackgroundDrawable(Skin.shape(ui,R.drawable.m3_surface,Skin.BG));
+            Skin.pad(box,8,8);
+        }
         dialog.setContentView(scroll, new ViewGroup.LayoutParams(
                 ui.getResources().getDisplayMetrics().widthPixels * 85 / 100, -2));
         dialog.setCanceledOnTouchOutside(true);
@@ -1825,7 +1813,7 @@ panel.addView(voice);
             targets.add(((Map<?, ?>) o).get("id"));
             labels.add(title((Map<?, ?>) o));
         }
-        new android.app.AlertDialog.Builder(ui).setTitle("Переслать в…")
+        Skin.dialog(ui).setTitle("Переслать в…")
                 .setItems(labels.toArray(new CharSequence[0]), new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
                         run("Переслано", 64, map("chatId", targets.get(which), "notify", true,
@@ -1841,7 +1829,7 @@ panel.addView(voice);
         final Object chatId = current.get("id");
         final EditText box = new EditText(ui);
         box.setText(row.text);
-        new android.app.AlertDialog.Builder(ui).setTitle("Изменить").setView(box)
+        Skin.dialog(ui).setTitle("Изменить").setView(box)
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Сохранить", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
@@ -1855,7 +1843,7 @@ panel.addView(voice);
 
     private void confirmDelete(final Row row) {
         final Object chatId = current.get("id");
-        new android.app.AlertDialog.Builder(ui).setTitle("Удалить сообщение?")
+        Skin.dialog(ui).setTitle("Удалить сообщение?")
                 .setItems(new CharSequence[] {"Удалить у всех", "Удалить только у меня"},
                         new android.content.DialogInterface.OnClickListener() {
                             public void onClick(android.content.DialogInterface d, int which) {
@@ -1870,7 +1858,7 @@ panel.addView(voice);
     // ---------- файлы и видео ----------
 
     private void chooseAttachment() {
-        new android.app.AlertDialog.Builder(ui).setItems(new CharSequence[] {"Фото из галереи", "Файл", "Смайлики"},
+        Skin.dialog(ui).setItems(new CharSequence[] {"Фото из галереи", "Файл", "Смайлики"},
                 new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
                         if (which == 0) {
@@ -2099,27 +2087,6 @@ panel.addView(voice);
         } else if (value instanceof List) {
             for (Object v : (List<?>) value) {
                 Object found = findField(v, wanted);
-                if (found != null) return found;
-            }
-        }
-        return null;
-    }
-
-    private static Object findJsonField(Object value, String wanted) throws Exception {
-        if (value instanceof JSONObject) {
-            JSONObject object = (JSONObject) value;
-            java.util.Iterator<String> it = object.keys();
-            while (it.hasNext()) {
-                String key = it.next();
-                Object child = object.get(key);
-                if (wanted.equalsIgnoreCase(key)) return child;
-                Object found = findJsonField(child, wanted);
-                if (found != null) return found;
-            }
-        } else if (value instanceof JSONArray) {
-            JSONArray array = (JSONArray) value;
-            for (int i = 0; i < array.length(); i++) {
-                Object found = findJsonField(array.get(i), wanted);
                 if (found != null) return found;
             }
         }

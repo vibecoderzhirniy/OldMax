@@ -176,6 +176,10 @@ static final class MaxError extends IOException {
             for (Object x : l) pack(o, x);
         } else if (v instanceof Boolean) {
             o.writeByte((Boolean) v ? 0xc3 : 0xc2);
+        } else if (v instanceof Byte) {
+            byte number = (Byte) v;
+            if (number < -32) o.writeByte(0xd0);
+            o.writeByte(number);
         } else if (v instanceof Short) {
             o.writeByte(0xd1);          // int16
             o.writeShort((Short) v);

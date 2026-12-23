@@ -118,7 +118,7 @@ final class ChatAdmin {
         box.addView(detail);
         final ScrollView scroll = new ScrollView(ui);
         scroll.addView(box);
-        final AlertDialog dialog = new AlertDialog.Builder(ui).setTitle(text("title")).setView(scroll)
+        final AlertDialog dialog = Skin.dialog(ui).setTitle(text("title")).setView(scroll)
                 .setNegativeButton("Закрыть",null).create();
         String count = text("participantsCount");
         String[] actions = {"Участники" + (count.isEmpty() ? "" : " · " + count),
@@ -149,7 +149,7 @@ final class ChatAdmin {
         final String old = text(title ? "title" : "description");
         field.setText(old);
         field.setSelection(field.length());
-        final AlertDialog dialog = new AlertDialog.Builder(ui).setTitle(title ? "Название" : "Описание")
+        final AlertDialog dialog = Skin.dialog(ui).setTitle(title ? "Название" : "Описание")
                 .setView(field).setPositiveButton("Сохранить",null).setNegativeButton("Отмена",null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
@@ -164,7 +164,7 @@ final class ChatAdmin {
 
     void avatar(final Uri uri) {
         if (uri == null || !canManage()) return;
-        new AlertDialog.Builder(ui).setTitle("Сменить фото?")
+        Skin.dialog(ui).setTitle("Сменить фото?")
             .setMessage("Новое фото будет видно в чате «" + text("title") + "».")
             .setPositiveButton("Сменить",new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d,int which) { update("photoToken",null,uri); }
@@ -219,7 +219,7 @@ final class ChatAdmin {
                 }
                 if (labels.isEmpty()) { toast("Список пуст или недоступен"); return; }
                 final long next = number(response.get("marker"));
-                AlertDialog.Builder list = new AlertDialog.Builder(ui)
+                AlertDialog.Builder list = Skin.dialog(ui)
                     .setTitle("Участники · " + (pages.size()+1))
                     .setItems(labels.toArray(new String[0]),new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface dialog,int i) {
@@ -240,7 +240,7 @@ final class ChatAdmin {
 
     private void person(final long who,final String name) {
         final boolean isAdmin = admins.contains(who);
-        AlertDialog.Builder options = new AlertDialog.Builder(ui).setTitle(name)
+        AlertDialog.Builder options = Skin.dialog(ui).setTitle(name)
                 .setNegativeButton("Закрыть",null);
         if (!canManage() || who == me || who == owner || (isAdmin && me != owner)) {
             options.setMessage("ID " + who).show();
@@ -264,7 +264,7 @@ final class ChatAdmin {
                 "Пригласительная ссылка","Назначение админов","Публикация","Правка публикаций","Удаление публикаций"};
         final String[] labels = Arrays.copyOf(all,channel ? all.length : 5);
         final boolean[] chosen = new boolean[labels.length];
-        final AlertDialog dialog = new AlertDialog.Builder(ui).setTitle("Права · " + name)
+        final AlertDialog dialog = Skin.dialog(ui).setTitle("Права · " + name)
             .setMultiChoiceItems(labels,chosen,new DialogInterface.OnMultiChoiceClickListener() {
                 public void onClick(DialogInterface d,int which,boolean checked) { chosen[which] = checked; }
             }).setNegativeButton("Отмена",null).setPositiveButton("Далее",null).create();
@@ -285,7 +285,7 @@ final class ChatAdmin {
     }
 
     private void confirm(final long who,String name,String action,final boolean role,final int rights) {
-        new AlertDialog.Builder(ui).setTitle(name).setMessage("«" + text("title") + "» · ID " + who + "\n" + action)
+        Skin.dialog(ui).setTitle(name).setMessage("«" + text("title") + "» · ID " + who + "\n" + action)
             .setNegativeButton("Отмена",null)
             .setPositiveButton(!role ? "Удалить" : rights == 0 ? "Снять права" : "Назначить",
                 new DialogInterface.OnClickListener() {

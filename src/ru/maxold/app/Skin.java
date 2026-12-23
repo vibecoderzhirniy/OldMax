@@ -1,6 +1,8 @@
 package ru.maxold.app;
 
 import android.content.Context;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -26,6 +28,76 @@ final class Skin {
     static GradientDrawable field(Context c) {
         return material ? shape(c,R.drawable.m3_surface,mix(secondary,-1,83))
                 : glossy(c,new int[]{0xffeeeeee,0xffffffff},6,0xff7fbf6a);
+    }
+
+    static int muted() { return material ? mix(accent, BG, 25) : FADED; }
+
+    static GradientDrawable avatar(Context c, int color) {
+        return material ? shape(c,R.drawable.m3_pill,mix(color,0,20))
+                : glossy(c,new int[]{color | 0x00404040,color,color & 0xffc0c0c0,color},6,0xff557766);
+    }
+
+    static AlertDialog.Builder dialog(final Context context) {
+        if (!material) return new AlertDialog.Builder(context);
+        final Context light = new android.view.ContextThemeWrapper(context,android.R.style.Theme_Light);
+        return new AlertDialog.Builder(light) {
+            @Override public AlertDialog create() {
+                final AlertDialog dialog = super.create();
+                dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+                    public void onShow(DialogInterface ignored) { styleDialog(dialog); }
+                });
+                return dialog;
+            }
+
+            @Override public AlertDialog show() {
+                AlertDialog dialog = create();
+                dialog.show();
+                return dialog;
+            }
+        };
+    }
+
+    private static void styleDialog(AlertDialog dialog) {
+        Context context = dialog.getContext();
+        View panel = dialogView(dialog,"parentPanel");
+        if (panel != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            panel.setBackgroundDrawable(shape(context,R.drawable.m3_surface,BG));
+            for (String id : new String[]{"topPanel","contentPanel","customPanel","buttonPanel","titleDivider"}) {
+                View child = dialogView(dialog,id);
+                if (child != null) child.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            }
+        }
+        View title = dialogView(dialog,"alertTitle");
+        if (title instanceof TextView) ((TextView)title).setTextColor(accent);
+        View message = dialog.findViewById(android.R.id.message);
+        if (message instanceof TextView) ((TextView)message).setTextColor(INK);
+        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,
+                AlertDialog.BUTTON_NEUTRAL}) {
+            Button button = dialog.getButton(which);
+            if (button == null) continue;
+            boolean positive = which == AlertDialog.BUTTON_POSITIVE;
+            android.view.ViewParent parent = button.getParent();
+            while (panel != null && parent instanceof View && parent != panel) {
+                ((View) parent).setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                parent = parent.getParent();
+            }
+            button.setBackgroundDrawable(buttonBackground(context,R.drawable.m3_pill,positive ? accent : tonal));
+            button.setTextColor(positive ? 0xffffffff : accent);
+            button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        }
+    }
+
+    private static View dialogView(AlertDialog dialog, String name) {
+        int id = dialog.getContext().getResources().getIdentifier(name,"id","android");
+        return id == 0 ? null : dialog.findViewById(id);
+    }
+
+    private static android.graphics.drawable.StateListDrawable buttonBackground(Context c, int form, int fill) {
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed},shape(c,form,mix(fill,0,14)));
+        bg.addState(new int[]{},shape(c,form,fill));
+        return bg;
     }
     static int mix(int a, int b, int percent) {
         int result = 0xff000000;
@@ -110,10 +182,7 @@ final class Skin {
             boolean main = colors == GREEN;
             int fill = main ? accent : colors == WHITE ? 0xffffdad6 : tonal;
             int form = main ? R.drawable.m3_pill : R.drawable.m3_surface;
-            android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-            bg.addState(new int[]{android.R.attr.state_pressed},shape(c,form,mix(fill,0,14)));
-            bg.addState(new int[]{},shape(c,form,fill));
-            b.setBackgroundDrawable(bg);
+            b.setBackgroundDrawable(buttonBackground(c,form,fill));
             b.setTextColor(main ? 0xffffffff : colors == WHITE ? 0xff731b16 : 0xff232031);
             b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             b.setMinWidth(0);

@@ -56,7 +56,7 @@ final class Update {
                     return;
                 }
                 if (ui.isFinishing()) return;
-                new AlertDialog.Builder(ui)
+                Skin.dialog(ui)
                         .setTitle("Обновление")
                         .setMessage(text)
                         .setPositiveButton("Скачать", new DialogInterface.OnClickListener() {
@@ -94,12 +94,9 @@ final class Update {
         return false;
     }
 
-    /**
-     * Запрос к api.github.com. Сертификат здесь не проверяется, потому что цепочка GitHub
-     * меняется. Это безопасно: от ответа берём только номер версии, а ссылку строим сами.
-     */
+    /** Проверяем сертификат и имя сервера при запросе обновлений. */
     private static String get(MainActivity ui) throws Exception {
-        MaxTls tls = new MaxTls(ui, "api.github.com", 443, false);
+        MaxTls tls = new MaxTls(ui, "api.github.com", 443);
         try {
             tls.out().write(("GET /repos/" + REPO + "/releases/latest HTTP/1.0\r\n"
                     + "Host: api.github.com\r\nUser-Agent: OldMax\r\n"

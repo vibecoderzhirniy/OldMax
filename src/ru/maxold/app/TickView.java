@@ -19,7 +19,7 @@ final class TickView extends View {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
         p.setStrokeWidth(Math.max(1.5f, c.getResources().getDisplayMetrics().density * 1.6f));
-        p.setColor(read ? 0xff2a8ae0 : 0xff8a9a8a);
+        p.setColor(Skin.material ? (read ? Skin.accent : Skin.muted()) : (read ? 0xff2a8ae0 : 0xff8a9a8a));
     }
 
     private void check(Canvas c, float x, float w, float h) {

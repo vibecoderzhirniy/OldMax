@@ -35,6 +35,7 @@ final class VoicePlay {
             return 0f;
         }
         if (head >= total) {
+            android.util.Log.d("OldMax", "Голосовое воспроизведено: " + total + " PCM-отсчётов");
             release();
             return 0f;
         }
@@ -80,7 +81,11 @@ final class VoicePlay {
                     AudioTrack t = new AudioTrack(AudioManager.STREAM_MUSIC, RATE,
                             AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                             pcm.length * 2, AudioTrack.MODE_STATIC);
-                    t.write(pcm, 0, pcm.length);
+                    int written = t.write(pcm, 0, pcm.length);
+                    if (written != pcm.length) {
+                        t.release();
+                        throw new IllegalStateException("Не удалось подготовить звук");
+                    }
                     synchronized (VoicePlay.class) {
                         if (gen != generation) {
                             t.release();
@@ -91,6 +96,7 @@ final class VoicePlay {
                         loading = false;
                         playing = true;
                         t.play();
+                        android.util.Log.d("OldMax", "Воспроизведение голосового: " + total + " PCM-отсчётов");
                     }
                 } catch (final Throwable e) {
                     synchronized (VoicePlay.class) {

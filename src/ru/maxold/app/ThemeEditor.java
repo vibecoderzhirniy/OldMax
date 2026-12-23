@@ -76,7 +76,8 @@ final class ThemeEditor {
                 View chip = new View(ui);
                 final String hex = String.format(Locale.US, "#%06X", color & 0xffffff);
                 chip.setContentDescription(hex);
-                chip.setBackgroundDrawable(Skin.glossy(ui, new int[]{color,color}, 5, 0xff999999));
+                chip.setBackgroundDrawable(Skin.material ? Skin.shape(ui,R.drawable.m3_pill,color)
+                        : Skin.glossy(ui, new int[]{color,color}, 5, 0xff999999));
                 chip.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) { field.setText(hex); }
                 });
@@ -90,7 +91,7 @@ final class ThemeEditor {
 
     void show(final Runnable refresh) {
         final SharedPreferences prefs = ui.getSharedPreferences("colors", 0);
-        box.setBackgroundColor(0xfff8f8f8);
+        box.setBackgroundColor(Skin.material ? Skin.BG : 0xfff8f8f8);
         header = Skin.text(ui, "OldMax", 16, 0xff101010);
         header.setGravity(Gravity.CENTER);
         box.addView(header, new LinearLayout.LayoutParams(-1,Skin.dp(ui,32)));
@@ -106,7 +107,7 @@ final class ThemeEditor {
         addColor(1, "Цвет 2 · входящие");
         ScrollView scroll = new ScrollView(ui);
         scroll.addView(box);
-        final AlertDialog dialog = new AlertDialog.Builder(ui).setView(scroll)
+        final AlertDialog dialog = Skin.dialog(ui).setView(scroll)
             .setPositiveButton("Готово", null).setNegativeButton("Отмена", null)
             .setNeutralButton("Сброс", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int i) {
