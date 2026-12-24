@@ -14,4 +14,19 @@ final class Notes {
             // на очень новых системах такого метода нет: уведомление всё равно покажет заголовок
         }
     }
+    // Keep references to post-Gingerbread classes out of Dalvik's verifier.
+    static Notification expanded(Context c,Notification fallback,String who,String text,PendingIntent target){
+        try{
+            Class<?> builder=Class.forName("android.app.Notification$Builder");
+            Object b=builder.getConstructor(Context.class).newInstance(c);
+            builder.getMethod("setSmallIcon",int.class).invoke(b,R.drawable.icon);
+            builder.getMethod("setContentTitle",CharSequence.class).invoke(b,who);
+            builder.getMethod("setContentText",CharSequence.class).invoke(b,text);
+            builder.getMethod("setContentIntent",PendingIntent.class).invoke(b,target);
+            Class<?> style=Class.forName("android.app.Notification$BigTextStyle");
+            Object big=style.getConstructor(builder).newInstance(b);
+            style.getMethod("bigText",CharSequence.class).invoke(big,text);
+            return (Notification)builder.getMethod("build").invoke(b);
+        }catch(Exception unsupported){return fallback;}
+    }
 }

@@ -54,11 +54,11 @@ final class VoiceBubble extends View {
         boolean busy = VoicePlay.isCurrent(url);
 
         p.setStyle(Paint.Style.FILL);
-        p.setShader(Skin.material ? null : shader);
-        if (Skin.material) p.setColor(Skin.accent);
+        p.setShader((Skin.material || Skin.metro) ? null : shader);
+        if ((Skin.material || Skin.metro)) p.setColor(Skin.accent);
         c.drawCircle(cx, cy, r, p);
         p.setShader(null);
-        if (!Skin.material) {
+        if (!(Skin.material || Skin.metro)) {
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1);
             p.setColor(0xff3f8a2a);
@@ -88,7 +88,7 @@ final class VoiceBubble extends View {
                 amp = Math.min(1f, Math.max(.08f, (wave[Math.min(wave.length - 1, i * wave.length / bars)] & 255) / 127f));
             }
             float half = Math.max(dp(1), amp * h * 0.22f);
-            p.setColor(Skin.material ? (i < frac * bars ? Skin.accent : Skin.mix(Skin.accent,Skin.BG,60))
+            p.setColor((Skin.material || Skin.metro) ? (i < frac * bars ? Skin.accent : Skin.mix(Skin.accent,Skin.BG,60))
                     : (i < frac * bars ? 0xff2a8a2a : 0xffa8c3a8));
             c.drawRect(left + i * pitch, mid - half, left + i * pitch + bw, mid + half, p);
         }

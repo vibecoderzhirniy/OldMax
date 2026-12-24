@@ -20,15 +20,20 @@ final class MaxTls {
 
     /** check=false только для публичных запросов без секретов (проверка обновлений). */
     MaxTls(final MainActivity ui, final String host, int port, final boolean check) throws Exception {
+        this(ui,host,port,check,false);
+    }
+
+    MaxTls(final MainActivity ui, final String host,int port,final boolean check,final boolean call) throws Exception {
+        if(ui.offlineMode)throw new IOException("Включён офлайн-режим");
         final List<X509Certificate> roots = check ? loadRoots(ui) : null;
         try {
             socket = open(ui, host, port);
-            socket.setSoTimeout(15000);
+            socket.setSoTimeout(call?35000:15000);
             protocol = new TlsClientProtocol(socket.getInputStream(), socket.getOutputStream());
             protocol.connect(new DefaultTlsClient(new BcTlsCrypto(random())) {
                 @Override
                 protected ProtocolVersion[] getSupportedVersions() {
-                    return ProtocolVersion.TLSv13.only();
+                    return call?new ProtocolVersion[]{ProtocolVersion.TLSv13,ProtocolVersion.TLSv12}:ProtocolVersion.TLSv13.only();
                 }
 
                 @Override

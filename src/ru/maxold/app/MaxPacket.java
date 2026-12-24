@@ -143,7 +143,7 @@ static final class MaxError extends IOException {
         tls.close();
     }
 
-    private static void pack(DataOutputStream o, Object v) throws IOException {
+    static void pack(DataOutputStream o, Object v) throws IOException {
         // MessagePack nil must be encoded as nil, not the text "null".
         if (v == null) {
             o.writeByte(0xc0);
@@ -186,18 +186,21 @@ static final class MaxError extends IOException {
         } else if (v instanceof Integer) {
             o.writeByte(0xd2);
             o.writeInt((Integer) v);
+        } else if (v instanceof Double) {
+            o.writeByte(0xcb);
+            o.writeDouble((Double)v);
         } else if (v instanceof Long) {
             o.writeByte(0xd3);
             o.writeLong((Long) v);
         } else {
             byte[] s = String.valueOf(v).getBytes("UTF-8");
-            o.writeByte(0xda);
-            o.writeShort(s.length);
+            if(s.length>65535){o.writeByte(0xdb);o.writeInt(s.length);}
+            else {o.writeByte(0xda);o.writeShort(s.length);}
             o.write(s);
         }
     }
 
-    private static Object unpack(DataInputStream i) throws IOException {
+    static Object unpack(DataInputStream i) throws IOException {
         int t = i.readUnsignedByte();
         if (t < 0x80) return (long) t;
         if (t >= 0xe0) return (long) (byte) t;

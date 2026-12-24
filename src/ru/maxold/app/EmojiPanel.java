@@ -58,7 +58,7 @@ final class EmojiPanel {
             }
         };
         grid.setNumColumns(6);
-        grid.setBackgroundColor(Skin.material ? Skin.BG : 0xfff4f4f4);
+        grid.setBackgroundColor((Skin.material || Skin.metro) ? Skin.BG : 0xfff4f4f4);
         grid.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.min(Skin.dp(ctx, 170),
                 ctx.getResources().getDisplayMetrics().heightPixels / 3)));
         grid.setAdapter(new BaseAdapter() {

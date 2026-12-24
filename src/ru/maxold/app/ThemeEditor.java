@@ -29,6 +29,14 @@ final class ThemeEditor {
     }
 
     private void preview() {
+        if(Skin.metro){
+            header.setBackgroundColor(0xff000000);
+            for(int i=0;i<2;i++){
+                sample[i].setBackgroundColor(Skin.mix(values[i],0,i==0?47:55));
+                Skin.pad(sample[i],5,10);
+            }
+            return;
+        }
         if (Skin.material) {
             header.setBackgroundDrawable(Skin.shape(ui,R.drawable.m3_header,Skin.mix(values[0],-1,84)));
             for (int i = 0; i < 2; i++) {
@@ -91,8 +99,8 @@ final class ThemeEditor {
 
     void show(final Runnable refresh) {
         final SharedPreferences prefs = ui.getSharedPreferences("colors", 0);
-        box.setBackgroundColor(Skin.material ? Skin.BG : 0xfff8f8f8);
-        header = Skin.text(ui, "OldMax", 16, 0xff101010);
+        box.setBackgroundColor(Skin.metro || Skin.material ? Skin.BG : 0xfff8f8f8);
+        header = Skin.text(ui, "OldMax", 16, Skin.metro?Skin.INK:0xff101010);
         header.setGravity(Gravity.CENTER);
         box.addView(header, new LinearLayout.LayoutParams(-1,Skin.dp(ui,32)));
         for (int i = 1; i >= 0; i--) {

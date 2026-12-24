@@ -21,6 +21,9 @@ final class Chats {
         boolean audio;
         boolean group;
         int ticks;                // 0 нет, 1 отправлено, 2 прочитано
+        long stickerId;
+        Object quoteId;
+        Map<?,?> interactive;
         Object msgId, fileId, videoId;
         String quote, reactions, fileName, attachToken;
         long fileSize;
@@ -34,12 +37,19 @@ final class Chats {
     }
 
     private final MainActivity ui;
+    ChatExtras extras,picker;
+    private final LocalStore store;
+    private boolean archive,offline,draining;
+    private volatile boolean closed;
+    private volatile long sending;
+    private TextView outbox,pinnedBar;
+    private long pinnedId;
     private ChatAdmin admin, avatarTarget;
     private Object lastVisibleMessage;
     private List<?> chats;
-    private final long me;
+    final long me;
     private String myName = "Я", myPhone = "";
-    private final Map<Long, String> names = new HashMap<>();
+    private final Map<Long, String> names = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<Long, String> avatars = new HashMap<>();
     private String myAvatar;
     private Map<?, ?> current;
@@ -48,6 +58,7 @@ final class Chats {
     // автообновление
     private final android.os.Handler poll = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean polling, listBusy, refreshPending;
+    private ListView manualRefresh;
     private volatile boolean busy;
     private List<?> loaded = Collections.emptyList();
     private boolean atStart;
@@ -59,17 +70,18 @@ final class Chats {
     private TextView topTitle;
     private String topTitleText = "";
     private TextView replyLabel;
-    private Map<String, Object> replyLink;
+    Map<String, Object> replyLink;
     private String sig = "", query = "", markedKey = "";
     private List<Row> listRows;
     private BaseAdapter listAdapter;
     private boolean listContacts;
     private boolean unreadOnly;
     private TextView listTitle;
-    private final android.content.SharedPreferences pins;
+    final android.content.SharedPreferences pins;
 
     private Chats(MainActivity ui, Map<?, ?> login) {
         this.ui = ui;
+        store=LocalStore.get(ui);
         List<?> c = (List<?>) login.get("chats");
         chats = c == null ? new ArrayList<Object>() : c;
         for (Object o : chats) {
@@ -99,12 +111,29 @@ final class Chats {
             if (other != 0) ids.add(other);
         }
         c.loadNames(ids);
+        c.store.activate(c.me,ui.sessionToken());
+        c.snapshot(c.chats);
+        c.present();
+    }
+
+    static void cached(MainActivity ui, Map<?,?> data){
+        Chats c=new Chats(ui,data);
+        for(Map.Entry<?,?> item:ChatExtras.obj(data.get("names")).entrySet())
+            c.names.put(num(item.getKey()),String.valueOf(item.getValue()));
+        c.offline=true;
+        c.present();
+    }
+
+    private void present(){
+        final Chats c=this;
         ui.runOnUiThread(new Runnable() {
             public void run() {
                 ui.chats = c;
                 Skin.load(ui);
                 try {
                     c.showMain(0);
+                    c.notification(ui.getIntent());
+                    c.drain();
                     ui.resumePolling();
                 } catch (Throwable e) {
                     java.io.StringWriter sw = new java.io.StringWriter();
@@ -119,7 +148,7 @@ final class Chats {
         });
     }
 
-    private long peer(Map<?, ?> chat) {
+    long peer(Map<?, ?> chat) {
         Map<?, ?> p = (Map<?, ?>) chat.get("participants");
         if (chat.get("title") != null || p == null) return 0;
         for (Object k : p.keySet()) if (num(k) != me) return num(k);
@@ -144,7 +173,7 @@ final class Chats {
         }
     }
 
-    private String title(Map<?, ?> chat) {
+    String title(Map<?, ?> chat) {
         if (chat.get("title") != null) return String.valueOf(chat.get("title"));
         if (num(chat.get("id")) == 0) return "Избранное";
         String n = names.get(peer(chat));
@@ -216,7 +245,8 @@ final class Chats {
                 }
                 if (r.kind == 2) return messageView(r);
                 LinearLayout row = new LinearLayout(ui);
-                    if (Skin.material) row.setBackgroundDrawable(Skin.shape(ui,R.drawable.m3_surface,Skin.ZEBRA));
+                    if(Skin.metro)row.setBackgroundColor(Skin.BG);
+                    else if (Skin.material) row.setBackgroundDrawable(Skin.shape(ui,R.drawable.m3_surface,Skin.ZEBRA));
                     else row.setBackgroundColor(i % 2 == 0 ? 0xffffffff : Skin.ZEBRA);
                 Skin.pad(row, 6, 10);
                 LinearLayout col = new LinearLayout(ui);
@@ -234,7 +264,7 @@ final class Chats {
                     b.rightMargin = Skin.dp(ui, 10);
                     FrameLayout frame = new FrameLayout(ui);
                     frame.addView(badge, new FrameLayout.LayoutParams(-1, -1));
-                    if (r.avatar != null) {
+                    if (!ui.offlineMode && r.avatar != null) {
                         ImageView av = new ImageView(ui);
                         av.setScaleType(ImageView.ScaleType.CENTER_CROP);
                         frame.addView(av, new FrameLayout.LayoutParams(-1, -1));
@@ -249,14 +279,14 @@ final class Chats {
                     Emoji.set(last, r.text);
                     LinearLayout upper = new LinearLayout(ui);
                     upper.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                    upper.addView(Skin.text(ui, r.time == null ? "" : r.time, 11, Skin.FADED));
+                    upper.addView(Skin.text(ui, r.time == null ? "" : r.time, Skin.metro?12:11, Skin.FADED));
                     LinearLayout lower = new LinearLayout(ui);
                     lower.addView(last, new LinearLayout.LayoutParams(0, -2, 1));
                     if (r.unread > 0) {
                         TextView count = Skin.text(ui, r.unread > 99 ? "99+" : String.valueOf(r.unread),
                                 11, 0xffffffff);
                         count.setTypeface(Typeface.DEFAULT_BOLD);
-                        if (Skin.custom && !Skin.material) count.setTextColor(0xff101010);
+                        if (Skin.custom && !Skin.material && !Skin.metro) count.setTextColor(0xff101010);
                         count.setGravity(Gravity.CENTER);
                         count.setMinWidth(Skin.dp(ui, 20));
                         count.setBackgroundDrawable(Skin.glossy(ui, Skin.GREEN, 10, 0xff3f8a2a));
@@ -272,7 +302,7 @@ final class Chats {
                             r.mine ? Skin.BLUE : Skin.RED);
                     head.setTypeface(Typeface.DEFAULT_BOLD);
                     col.addView(head);
-                    if (r.text.length() > 0) col.addView(Skin.text(ui, r.text, 15, Skin.INK));
+                    if (r.text.length() > 0) col.addView(Skin.text(ui, r.text, 15, Skin.metro&&r.mine?Metro.onAccent():Skin.INK));
                     if (r.photo != null) {
                                                 if (r.audio) {
                             col.addView(new VoiceBubble(ui, r.photo, r.voiceMs, r.wave),
@@ -294,19 +324,24 @@ final class Chats {
 	}
     /** Сообщение в виде облачка с хвостиком. */
     private void renderMedia(LinearLayout bubble, final Row r, int screen) {
+        if(r.interactive!=null && extras!=null)extras.render(bubble,r.interactive,r.msgId,screen*60/100);
         if (r.photo != null) {
             if (r.audio) {
                 bubble.addView(new VoiceBubble(ui, r.photo, r.voiceMs, r.wave),
                         new LinearLayout.LayoutParams(Skin.dp(ui, 170), Skin.dp(ui, 46)));
             } else {
                 ImageView image = new ImageView(ui);
-                if (manualPictures()) image.setImageResource(android.R.drawable.ic_menu_gallery);
+                if (ui.offlineMode || manualPictures()) image.setImageResource(android.R.drawable.ic_menu_gallery);
                 else Photos.show(ui, r.photo, image);
                 final String url = r.photo;
                 image.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) { showPhoto(url); }
                 });
-                int side = Math.min(Skin.dp(ui, 200), screen * 55 / 100);
+                if(r.stickerId!=0)image.setOnLongClickListener(view->{
+                    if(extras!=null)new StickerPicker(extras).fromSticker(r.stickerId);
+                    return true;
+                });
+                int side = Math.min(Skin.dp(ui, r.sticker?150:200), screen * 55 / 100);
                 bubble.addView(image, new LinearLayout.LayoutParams(side, side));
             }
         }
@@ -329,7 +364,25 @@ final class Chats {
         }
         if (r.videoAttach) {
             if (r.poster != null && !manualPictures()) {
-                ImageView poster = new ImageView(ui);
+                ImageView poster = r.circle ? new ImageView(ui){
+                    protected void onDraw(Canvas canvas){
+                        if(!(getDrawable() instanceof android.graphics.drawable.BitmapDrawable)){
+                            super.onDraw(canvas);return;
+                        }
+                        Bitmap bmp=((android.graphics.drawable.BitmapDrawable)getDrawable()).getBitmap();
+                        if(bmp==null || bmp.isRecycled())return;
+                        int side=Math.min(getWidth(),getHeight());
+                        float scale=side/(float)Math.min(bmp.getWidth(),bmp.getHeight());
+                        BitmapShader shader=new BitmapShader(bmp,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+                        Matrix matrix=new Matrix();
+                        matrix.setScale(scale,scale);
+                        matrix.postTranslate((getWidth()-scale*bmp.getWidth())/2,(getHeight()-scale*bmp.getHeight())/2);
+                        shader.setLocalMatrix(matrix);
+                        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                        p.setShader(shader);
+                        canvas.drawCircle(getWidth()/2f,getHeight()/2f,side/2f,p);
+                    }
+                } : new ImageView(ui);
                 Photos.show(ui,r.poster,poster);
                 poster.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) { playVideo(item); }
@@ -352,52 +405,57 @@ final class Chats {
         }
     }
 
-    private View messageView(Row r) {
-        int tw = Skin.material ? 0 : Bubble.tailWidth(ui), h = Skin.dp(ui, Skin.material ? 11 : 8), v = Skin.dp(ui, 5);
-        int screen = ui.getResources().getDisplayMetrics().widthPixels;
+    private View messageView(final Row r) {
+        int tw = Skin.metro?Skin.dp(ui,7):Skin.material ? 0 : Bubble.tailWidth(ui), h = Skin.dp(ui, Skin.material ? 11 : 8), v = Skin.dp(ui, 5);
+        int screen = Math.min(Skin.dp(ui,600),ui.getResources().getDisplayMetrics().widthPixels);
         LinearLayout row = new LinearLayout(ui);
         row.setOrientation(LinearLayout.VERTICAL);
         Skin.pad(row, 3, 6);
         // иначе кнопки внутри облачка не дают нажать на само сообщение
         row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         if (r.group && !r.mine) {
-            TextView who = Skin.text(ui, r.name, 11, r.senderColor);
+            TextView who = Skin.text(ui, r.name, 11, Skin.metro?Skin.mix(r.senderColor,-1,45):r.senderColor);
             who.setTypeface(Typeface.DEFAULT_BOLD);
             who.setPadding(tw + h, 0, 0, Skin.dp(ui, 1));
             row.addView(who);
         }
         LinearLayout bubble = new LinearLayout(ui);
         bubble.setOrientation(LinearLayout.VERTICAL);
-        bubble.setBackgroundDrawable(Skin.material ? Skin.shape(ui,
+        bubble.setBackgroundDrawable(Skin.metro?Metro.bubble(ui,r.mine):Skin.material ? Skin.shape(ui,
                 r.mine ? R.drawable.m3_sent : R.drawable.m3_received,
                 r.mine ? Skin.mix(Skin.primary,-1,76) : Skin.mix(Skin.secondary,-1,91)) : new Bubble(ui, r.mine));
         bubble.setPadding(h + (r.mine ? 0 : tw), v, h + (r.mine ? tw : 0), v + 1);
         if (r.quote != null) {
-            TextView quote = Skin.text(ui, r.quote, 12, Skin.FADED);
+            TextView quote = Skin.text(ui, r.quote, 12, Skin.metro&&r.mine?Metro.onAccent():Skin.FADED);
             quote.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
             quote.setSingleLine(true);
             quote.setEllipsize(android.text.TextUtils.TruncateAt.END);
             quote.setMaxWidth(screen * 60 / 100);
             quote.setPadding(Skin.dp(ui, 4), 0, 0, Skin.dp(ui, 3));
             Emoji.set(quote, r.quote);
+            if(r.quoteId!=null)quote.setOnClickListener(tapped->jump(r.quoteId));
             bubble.addView(quote);
         }
         if (r.text != null && r.text.length() > 0) {
-            TextView text = Skin.text(ui, r.text, 15, Skin.INK);
+            TextView text = Skin.text(ui, r.text, 15, Skin.metro&&r.mine?Metro.onAccent():Skin.INK);
             text.setMaxWidth(screen * 70 / 100);
             Emoji.set(text, r.text);
             bubble.addView(text);
         }
+        if(extras!=null && ChatExtras.isConference(r.text)){
+            ChatExtras target=extras;
+            bubble.addView(target.button("Конференция · QR",()->target.showConference(r.text,false)));
+        }
         if (r.media != null) for (Row part : r.media) renderMedia(bubble,part,screen);
         if (r.reactions != null) {
-            TextView reactions = Skin.text(ui, r.reactions, 12, Skin.INK);
+            TextView reactions = Skin.text(ui, r.reactions, 12, Skin.metro&&r.mine?Metro.onAccent():Skin.INK);
             Emoji.set(reactions, r.reactions);
             reactions.setPadding(Skin.dp(ui, 2), Skin.dp(ui, 2), 0, 0);
             bubble.addView(reactions);
         }
         LinearLayout foot = new LinearLayout(ui);
         foot.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        foot.addView(Skin.text(ui, r.time, 10, Skin.FADED));
+        foot.addView(Skin.text(ui, r.time, 10, Skin.metro&&r.mine?Metro.onAccent():Skin.FADED));
         if (r.mine && r.ticks > 0) {
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(Skin.dp(ui, 17), Skin.dp(ui, 10));
             tp.leftMargin = Skin.dp(ui, 3);
@@ -420,6 +478,7 @@ final class Chats {
         public void run() {
             if (!polling) return;
             ticks++;
+            if(ticks%3==0)drain();
             if (!ui.foreground) {
                 if (ticks % 12 == 0) refreshList();     // в фоне реже: примерно раз в 48 секунд
             } else if (current != null) {
@@ -433,8 +492,32 @@ final class Chats {
     };
 
     /** События от сервера: «печатает» (129) и новое сообщение (128) в открытом чате. */
+    private final LinkedHashSet<String> seenCalls=new LinkedHashSet<>();
+    private void incomingCall(String session,long caller,boolean video){
+        if(closed || !polling || caller==me || caller==0 || session.isEmpty() || !seenCalls.add(session))return;
+        if(seenCalls.size()>32)seenCalls.remove(seenCalls.iterator().next());
+        String id="";
+        for(Object item:chats){
+            Map<?,?> c=ChatExtras.obj(item);
+            if(peer(c)==caller){id=String.valueOf(c.get("id"));break;}
+        }
+        String label=video?"Входящий видеозвонок":"Входящий звонок";
+        String name=person(caller);
+        boolean silent=pins.getBoolean("silent"+id,false);
+        if(ui.foreground){
+            if(!silent)banner(name,label+" · ответьте в MAX");
+        } else if(ui.notifyOn())ui.notifyMessage(name,label+" · ответьте в MAX",id,me,silent);
+    }
+
     private final MaxPacket.PushListener pushListener = new MaxPacket.PushListener() {
         public void onPush(int opcode, Map<?, ?> payload) {
+            if(opcode==137){
+                String session=ChatExtras.str(payload.get("conversationId"));
+                long caller=ChatTools.number(payload.get("callerId"));
+                boolean video="VIDEO".equals(payload.get("type")) || Boolean.TRUE.equals(payload.get("iv"));
+                poll.post(()->incomingCall(session,caller,video));
+                return;
+            }
             if (opcode == 128 && !ui.foreground) {
                 // Сетевой поток ещё ждёт ответ. Обновляем список вне обработчика пакета.
                 poll.post(new Runnable() {
@@ -479,7 +562,7 @@ final class Chats {
 
     void startPolling() {
         MaxPacket.push = pushListener;
-        if (polling) return;
+        if (polling || ui.offlineMode) return;
         polling = true;
         poll.postDelayed(tick, 4000);
     }
@@ -500,7 +583,7 @@ final class Chats {
                 try {
                     Map<?, ?> r = ui.client().request(53,map("marker",System.currentTimeMillis(),"count",50));
                     final List<?> page = (List<?>) r.get("chats");
-                    if (page == null || page.isEmpty()) return;
+                    if (closed || ui.offlineMode || page == null || page.isEmpty()) return;
                     Set<Long> ids = new HashSet<>();
                     final Set<Object> received = new HashSet<Object>();
                     for (Object o : page) {
@@ -509,6 +592,7 @@ final class Chats {
                         if (other != 0) ids.add(other);
                     }
                     loadNames(ids);
+                    snapshot(page);
                     ui.runOnUiThread(new Runnable() {
                         public void run() {
                             if (!polling) return;
@@ -519,6 +603,10 @@ final class Chats {
                               }
                               announce(chats, fresh);
                             chats = fresh;
+                            offline=false;
+                            if(current!=null)for(Object item:fresh)if(current.get("id").equals(ChatExtras.obj(item).get("id"))){
+                                updatePin(ChatExtras.obj(item));break;
+                            }
                             if (listRows != null && current == null && tab < 2) {
                                 fillRows(listRows, listContacts, query);
                                 listAdapter.notifyDataSetChanged();
@@ -553,6 +641,10 @@ final class Chats {
                 break;
             }
         }
+        return participantRead(source);
+    }
+
+    private long participantRead(Map<?,?> source){
         Map<?, ?> p = (Map<?, ?>) source.get("participants");
         long best = 0;
         if (p != null) for (Map.Entry<?, ?> e : p.entrySet()) {
@@ -589,17 +681,13 @@ final class Chats {
             if (l.get("sender") != null && num(l.get("sender")) == me) continue;
             if (ui.foreground && current != null && String.valueOf(current.get("id")).equals(id)) continue;
             String text = preview(c);
-            banner(title(c), text.length() == 0 ? "Новое сообщение" : text);
-            return;
+            boolean muted=pins.getBoolean("silent"+id,false);
+            if(!ui.foreground)ui.notifyMessage(title(c),text.isEmpty()?"Новое сообщение":text,id,me,muted);
+            else if(!muted){banner(title(c),text.isEmpty()?"Новое сообщение":text);return;}
         }
     }
 
     private void banner(String who, String text) {
-        if (!ui.foreground) {
-            android.util.Log.d("OldMax", "показываю уведомление");
-            ui.notifyMessage(who, text);
-            return;
-        }
         LinearLayout box = new LinearLayout(ui);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundDrawable(Skin.glossy(ui, Skin.GREEN, 10, 0xff3f8a2a));
@@ -608,7 +696,7 @@ final class Chats {
         a.setTypeface(Typeface.DEFAULT_BOLD);
         a.setSingleLine(true);
         a.setShadowLayer(1, 0, 1, 0xff2c6a14);
-        TextView b = Skin.text(ui, text, 13, 0xff1d3a12);
+        TextView b = Skin.text(ui, text, 13, Skin.metro?Skin.INK:0xff1d3a12);
         b.setSingleLine(true);
         b.setMaxWidth(ui.getResources().getDisplayMetrics().widthPixels * 70 / 100);
         box.addView(a);
@@ -624,17 +712,34 @@ final class Chats {
         ListView list = new ListView(ui);
         list.setDivider(null);
         list.setCacheColorHint(0);
-          list.setBackgroundColor(Skin.material ? Skin.BG : 0xffffffff);
+          list.setBackgroundColor(Skin.material || Skin.metro ? Skin.BG : 0xffffffff);
         return list;
     }
 
     private static final String[] TABS = {"Чаты", "Контакты", "Профиль", "Настройки"};
 
+    boolean canSwipe(){return current==null && !closed;}
+    private Metro.Bar commands;
+    private LinearLayout searchTools;
+    private int pivotIndex;
+    private void pivotTo(int i){
+        if(i<0||i>4)return;
+        unreadOnly=i==1;archive=false;
+        showMain(i<2?0:i-1);
+    }
+    void swipeTab(int step){
+        if(Skin.metro){if(canSwipe())pivotTo(pivotIndex+step);return;}
+        int next=tab+step;
+        if(canSwipe() && next>=0 && next<TABS.length)showMain(next);
+    }
     void showMain(final int tab) {
         boolean returning = current != null;
         int previousTab = this.tab;
         admin = null;
         current = null;
+        if(extras!=null)extras.stopGPS();
+        extras=null;
+        outbox=pinnedBar=null;
         messages = null;
         loaded = Collections.emptyList();
         older = null;
@@ -643,11 +748,37 @@ final class Chats {
         LinearLayout root = new LinearLayout(ui);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Skin.BG);
+        commands=null;searchTools=null;
+        if(Skin.metro){
+            int before=pivotIndex;
+            pivotIndex=tab==0?(unreadOnly?1:0):tab+1;
+            listTitle=Metro.heading(ui,TABS[tab].toLowerCase(new Locale("ru")),32);
+            root.addView(listTitle);
+            root.addView(Metro.pivot(ui,pivotIndex,before,this::pivotTo));
+            View content=tab<2?chatList(tab==1):tab==2?profile():settings();
+            root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+            Button find=Metro.action(ui,()->{
+                if(searchTools==null)return;
+                boolean display=searchTools.getVisibility()!=View.VISIBLE;
+                searchTools.setVisibility(display?View.VISIBLE:View.GONE);
+                EditText q=(EditText)searchTools.getChildAt(0);
+                if(display){q.requestFocus();((android.view.inputmethod.InputMethodManager)ui.getSystemService("input_method")).showSoftInput(q,0);}
+                else q.setText("");
+            });
+            commands=new Metro.Bar(ui,tab<2?new Button[]{find,Metro.action(ui,this::newChatMenu)}:new Button[]{Metro.action(ui,()->pivotTo(0))},
+                tab<2?new String[]{"поиск","создать"}:new String[]{"чаты"},tab<2?"s+":"h",
+                new String[]{"профиль","настройки"},n->pivotTo(3+n));
+            root.addView(commands);ui.setContentView(root);
+            if(returning)Motion.screen(root,ui.motion(),-1,true);
+            else if(before!=pivotIndex)Motion.screen(content,ui.motion(),before<pivotIndex?1:-1,false);
+            return;
+        }
         LinearLayout bar = Skin.bar(ui, "OldMax", null, null, tab < 2 ? "+" : null,
                 new View.OnClickListener() {
                     public void onClick(View v) { newChatMenu(); }
                 });
         listTitle = (TextView) bar.getChildAt(1);
+        if(Skin.metro && tab>0)listTitle.setText(TABS[tab].toLowerCase(new Locale("ru")));
         root.addView(bar);
         LinearLayout tabs = new LinearLayout(ui);
         Skin.pad(tabs, 4, 4);
@@ -659,13 +790,25 @@ final class Chats {
                 public void onClick(View v) { showMain(n); }
             });
             LinearLayout.LayoutParams tabSize = new LinearLayout.LayoutParams(0,-2,1);
-            if (Skin.material) {
+            if(Skin.metro){
+                b.setText(TABS[i].toLowerCase(new Locale("ru")));
+                b.setTextColor(i==tab?Skin.INK:Skin.FADED);
+                b.setTextSize(ui.getResources().getDisplayMetrics().widthPixels>=Skin.dp(ui,400)?16:12);
+                b.setBackgroundColor(Skin.BG);
+                b.setPadding(0,0,0,Skin.dp(ui,3));
+                if(i==tab){
+                    android.graphics.drawable.LayerDrawable line=new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{Skin.flat(Skin.accent),Skin.flat(Skin.BG)});
+                    line.setLayerInset(1,0,0,0,Skin.dp(ui,2));b.setBackgroundDrawable(line);
+                }
+            }else if (Skin.material) {
                 b.setPadding(1,0,1,0);
                 tabSize.setMargins(1,0,1,0);
             }
             tabs.addView(b,tabSize);
         }
         root.addView(tabs);
+
         root.addView(tab < 2 ? chatList(tab == 1) : tab == 2 ? profile() : settings(),
                 new LinearLayout.LayoutParams(-1, 0, 1));
         ui.setContentView(root);
@@ -687,6 +830,7 @@ final class Chats {
             for (Object o : chats) {
                 Map<?, ?> chat = (Map<?, ?>) o;
                 String type = String.valueOf(chat.get("type"));
+                if(!contactsOnly && pins.getBoolean("archive"+chat.get("id"),false)!=archive)continue;
                 boolean pinned = !contactsOnly && pins.getBoolean(String.valueOf(chat.get("id")), false);
                 boolean match = pinned ? t == -1 : t >= 0 && (type.equals(types[t])
                         || (t == 0 && !type.equals("CHAT") && !type.equals("CHANNEL")));
@@ -705,6 +849,11 @@ final class Chats {
                 r.text = contactsOnly ? "" : preview(chat);
                 if (!contactsOnly) {
                     r.time = listTime(chat);
+                    if(Skin.metro && chat.get("lastMessage") instanceof Map){
+                        Map<?,?> msg=(Map<?,?>)chat.get("lastMessage");
+                        if(msg.get("sender")!=null && msg.get("time")!=null && num(msg.get("sender"))==me)
+                            r.time=(participantRead(chat)>=num(msg.get("time"))?"✓✓ ":"✓ ")+r.time;
+                    }
                     r.unread = unread;
                 }
                 part.add(r);
@@ -724,7 +873,8 @@ final class Chats {
             rows.add(head);
             rows.addAll(part);
         }
-        if (!contactsOnly) listTitle.setText(total > 0 ? "OldMax (" + total + ")" : "OldMax");
+        if(Skin.metro && !contactsOnly)listTitle.setText(archive?"архив":offline?"чаты · офлайн":"чаты");
+        else if (!contactsOnly) listTitle.setText((archive?"Архив":offline?"Офлайн":"OldMax")+(total>0?" ("+total+")":""));
         if (rows.isEmpty()) {
             Row empty = new Row();
             empty.kind = 3;
@@ -747,6 +897,7 @@ final class Chats {
         final EditText search = new EditText(ui);
         search.setSingleLine(true);
         search.setHint("Имя или номер");
+        if(Skin.metro)search.setHintTextColor(Skin.FADED);
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         final Button global = Skin.button(ui, "Искать в MAX", Skin.GLASS, 0xff5b8fc4, 11);
         global.setVisibility(View.GONE);
@@ -781,7 +932,10 @@ final class Chats {
         list.setAdapter(adapter);
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             public void onItemClick(AdapterView<?> a, View v, int i, long id) {
-                if (rows.get(i).chat != null) showChat(rows.get(i).chat);
+                final Map<?,?> target=rows.get(i).chat;
+                if(target==null)return;
+                if(Skin.metro && ui.motion()!=0)Metro.exit(list,()->showChat(target));
+                else showChat(target);
             }
         });
         LinearLayout tools = new LinearLayout(ui);
@@ -798,7 +952,7 @@ final class Chats {
                     list.setSelection(0);
                 }
             });
-            tools.addView(filter);
+            if(!Skin.metro)tools.addView(filter);
             list.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
                 public boolean onItemLongClick(AdapterView<?> a, View v, int i, long id) {
                     final Row row = rows.get(i);
@@ -806,10 +960,13 @@ final class Chats {
                     final String key = String.valueOf(row.chat.get("id"));
                     final boolean pinned = pins.getBoolean(key, false);
                     Skin.dialog(ui).setTitle(row.name)
-                        .setItems(new String[]{pinned ? "Открепить" : "Закрепить"},
+                        .setItems(new String[]{pinned ? "Открепить" : "Закрепить",
+                            archive?"Вернуть из архива":"В архив",pins.getBoolean("silent"+key,false)?"Включить звук":"Без звука"},
                             new android.content.DialogInterface.OnClickListener() {
                                 public void onClick(android.content.DialogInterface d, int index) {
-                                    pins.edit().putBoolean(key, !pinned).apply();
+                                    if(index==0)pins.edit().putBoolean(key,!pinned).apply();
+                                    else if(index==1)pins.edit().putBoolean("archive"+key,!archive).apply();
+                                    else toggleSound(key);
                                     fillRows(rows, false, query);
                                     adapter.notifyDataSetChanged();
                                     if (!pinned) list.setSelection(0);
@@ -819,6 +976,10 @@ final class Chats {
                 }
             });
         }
+        if(Skin.metro){
+            searchTools=tools;tools.setVisibility(View.GONE);
+            search.setTextColor(Skin.INK);search.setBackgroundDrawable(Skin.field(ui));Skin.pad(search,6,8);
+        }
         box.addView(tools);
         box.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         return box;
@@ -826,9 +987,9 @@ final class Chats {
 
     private void newChatMenu() {
         Skin.dialog(ui).setTitle("Новый чат")
-            .setItems(new String[]{"Найти по номеру", "Создать группу", "Создать канал", "Открыть приглашение"},
+            .setItems(new String[]{"Найти по номеру", "Создать группу", "Создать канал", "Открыть приглашение",archive?"Все чаты":"Архив","Очередь отправки"},
             new android.content.DialogInterface.OnClickListener() {
-                public void onClick(android.content.DialogInterface d,int index) { newChatDialog(index); }
+                public void onClick(android.content.DialogInterface d,int index) { if(index==4){archive=!archive;unreadOnly=false;showMain(0);}else if(index==5)queueMenu();else newChatDialog(index); }
             }).show();
     }
 
@@ -1133,15 +1294,15 @@ final class Chats {
             }
         });
         final android.content.SharedPreferences appearance = ui.getSharedPreferences("appearance",0);
-        Button style = Skin.button(ui, Skin.material ? "Стиль: M3 Expressive" : "Стиль: Aero",
+        Button style = Skin.button(ui, Skin.metro?"Стиль: Windows Phone 10":Skin.material ? "Стиль: M3 Expressive" : "Стиль: Aero",
                 Skin.GREEN,0xff3f8a2a,14);
         style.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 Skin.dialog(ui).setTitle("Оформление")
-                    .setSingleChoiceItems(new String[]{"Aero","Material 3 Expressive"},Skin.material ? 1 : 0,
+                    .setSingleChoiceItems(new String[]{"Aero","Material 3 Expressive","Windows Phone 10"},Skin.metro?2:Skin.material ? 1 : 0,
                         new android.content.DialogInterface.OnClickListener() {
                             public void onClick(android.content.DialogInterface d, int index) {
-                                appearance.edit().putBoolean("material",index == 1).apply();
+                                appearance.edit().putBoolean("material",index == 1).putBoolean("metro",index==2).apply();
                                 Skin.load(ui);
                                 d.dismiss();
                                 showMain(3);
@@ -1150,6 +1311,17 @@ final class Chats {
             }
         });
         box.addView(style);
+        if(Skin.metro){
+            Button theme=Skin.button(ui,Skin.light?"Тема: светлая":"Тема: тёмная",Skin.GLASS,0,14);
+            theme.setOnClickListener(v->{appearance.edit().putBoolean("metroLight",!Skin.light).apply();Skin.load(ui);showMain(3);});
+            box.addView(theme);
+            colors.setText(String.format("Акцент #%06X",Skin.accent&0xffffff));
+            colors.setOnClickListener(v->{
+                int[] palette={0xff0078d7,0xff1ba1e2,0xff008272,0xff107c10,0xff744da9,0xffc30052,0xffd83b01};
+                Skin.dialog(ui).setTitle("Акцент").setItems(new String[]{"Синий","Голубой","Бирюзовый","Зелёный","Фиолетовый","Малиновый","Оранжевый"},
+                    (d,i)->{appearance.edit().putInt("metroAccent",palette[i]).apply();Skin.load(ui);showMain(3);}).show();
+            });
+        }
         box.addView(colors);
         final Button manual = Skin.button(ui,manualPictures() ? "Фото: по нажатию" : "Фото: автоматически",
                 Skin.GLASS,0xff5b8fc4,14);
@@ -1159,6 +1331,13 @@ final class Chats {
                 manual.setText(manualPictures() ? "Фото: по нажатию" : "Фото: автоматически");
             }
         });
+        Button mode=Skin.button(ui,ui.offlineMode?"Вернуться в сеть":"Офлайн-режим",Skin.GLASS,0xff5b8fc4,14);
+        mode.setOnClickListener(v->{
+            if(ui.offlineMode){toggleOffline(false);return;}
+            Skin.dialog(ui).setTitle("Офлайн-режим").setMessage("Уведомления и загрузки остановятся. Текст из очереди уйдёт после возврата в сеть.")
+                .setPositiveButton("Включить",(d,i)->toggleOffline(true)).setNegativeButton("Отмена",null).show();
+        });
+        box.addView(mode,0);
         box.addView(manual);
         box.addView(anim);
         final Button notes = Skin.button(ui, "Уведомления: " + (ui.notifyOn() ? "вкл" : "выкл"),
@@ -1170,19 +1349,50 @@ final class Chats {
             }
         });
         box.addView(notes);
+        if(android.os.Build.VERSION.SDK_INT>=16){
+            final Button full=Skin.button(ui,"",Skin.GLASS,0xff5b8fc4,14);
+            String key="expanded";
+            String label="Развёрнутый текст · Android 4.1+: ";
+            full.setText(label+(appearance.getBoolean(key,false)?"вкл":"выкл"));
+            full.setOnClickListener(v->{
+                boolean on=!appearance.getBoolean(key,false);
+                appearance.edit().putBoolean(key,on).apply();
+                full.setText(label+(on?"вкл":"выкл"));
+            });
+            box.addView(full);
+        }
         box.addView(Skin.text(ui, "В фоне приложение проверяет сообщения примерно раз в минуту. "
                 + "Это расходует заряд, поэтому по умолчанию выключено.", 11, Skin.FADED));
         box.addView(cache);
+        Button erase=Skin.button(ui,"Очистить офлайн-историю",Skin.GLASS,0xff5b8fc4,14);
+        erase.setOnClickListener(v->Skin.dialog(ui).setMessage("Удалить сохранённые копии чатов? Очередь останется.")
+            .setPositiveButton("Удалить",(d,i)->{store.clear();toast("История очищена");}).setNegativeButton("Отмена",null).show());
+        box.addView(erase);
         box.addView(out);
-        if (Skin.material) for (int i = 0; i < box.getChildCount(); i++) {
+        if (Skin.material || Skin.metro) for (int i = 0; i < box.getChildCount(); i++) {
             View child = box.getChildAt(i);
             if (child instanceof Button) {
+                if(Skin.metro){
+                    Button item=(Button)child;
+                    item.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
+                    item.setSingleLine(false);
+                    item.setMaxLines(2);
+                    item.setMinHeight(Skin.dp(ui,40));
+                    if(item!=style)item.setBackgroundDrawable(Skin.glossy(ui,new int[]{Skin.tonal,Skin.tonal},0,0));
+                    item.setTextSize(15);
+                }
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1,-2);
                 p.bottomMargin = Skin.dp(ui,5);
                 child.setLayoutParams(p);
             }
         }
 
+        Button tips=Skin.button(ui,"Жесты и быстрые действия",Skin.GLASS,0xff5b8fc4,14);
+        tips.setOnClickListener(v->Skin.dialog(ui).setTitle("Быстрые действия")
+            .setMessage("Смахните сообщение вправо для ответа.\n\nУдерживайте «Отпр.» для тихой отправки текста, «+» для смайликов, стикер для набора.\n\nВ Windows Phone 10 листайте вкладки вбок."
+                +(android.os.Build.VERSION.SDK_INT>=14?"\n\nAndroid 4.0+ · откройте меню сообщения и выберите «Выделить текст».":""))
+            .setPositiveButton("Понятно",null).show());
+        box.addView(tips,new LinearLayout.LayoutParams(-1,-2));
         TextView thanks = Skin.text(ui, "Благодарности", 16, Skin.INK);
         thanks.setTypeface(Typeface.DEFAULT_BOLD);
         Skin.pad(thanks, 14, 0);
@@ -1234,7 +1444,7 @@ final class Chats {
         LinearLayout.LayoutParams communityParams = new LinearLayout.LayoutParams(-1,-2);
         communityParams.topMargin = Skin.dp(ui,6);
         box.addView(community,communityParams);
-        box.addView(Skin.text(ui, "\nOldMax 0.1 для Android 2.3+\nНеофициальный клиент MAX", 12, Skin.FADED));
+        box.addView(Skin.text(ui, "\nOldMax 0.2 alpha\nНеофициальный клиент MAX", 12, Skin.FADED));
         ScrollView scroll = new ScrollView(ui);
         scroll.addView(box);
         return scroll;
@@ -1242,6 +1452,9 @@ final class Chats {
 
     private void showChat(final Map<?, ?> chat) {
         current = chat;
+        if(extras!=null)extras.stopGPS();
+        extras=new ChatExtras(ui,this,chat);
+        ((android.app.NotificationManager)ui.getSystemService("notification")).cancel(me+"/"+chat.get("id"),2);
         lastVisibleMessage = null;
         admin = ("CHAT".equals(chat.get("type")) || "CHANNEL".equals(chat.get("type")))
                 ? new ChatAdmin(ui,this,chat,me) : null;
@@ -1264,15 +1477,20 @@ final class Chats {
             public void onClick(View v) {
                 Skin.dialog(ui).setItems(
                     admin == null ?
-                    new String[]{"Поиск в переписке", "К последнему сообщению", "Обновить"} :
-                    new String[]{"Поиск в переписке", "К последнему сообщению", "Обновить", "Ссылка на чат", "Управление и участники"},
+                    new String[]{"Поиск в переписке", "К последнему сообщению", "Обновить", "Звонки MAX", pins.getBoolean("silent"+chatId,false)?"Включить звук":"Без звука"} :
+                    new String[]{"Поиск в переписке", "К последнему сообщению", "Обновить", "Звонки MAX", pins.getBoolean("silent"+chatId,false)?"Включить звук":"Без звука", "Ссылка на чат", "Управление и участники"},
                     new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface dialog, int which) {
                             if (which == 0) searchMessages();
                             else if (which == 1) messages.setSelection(Math.max(0, messages.getCount() - 1));
-                            else if (which == 3) showInvite(chat);
-                            else if (which == 4 && admin != null) admin.open();
-                            else history(chat);
+                            else if(which==3)extras.callMenu();
+                            else if(which==4)toggleSound(String.valueOf(chatId));
+                            else if (which == 5) showInvite(chat);
+                            else if (which == 6 && admin != null) admin.open();
+                            else {
+                                manualRefresh=messages;
+                                history(chat);
+                            }
                         }
                     }).show();
             }
@@ -1284,8 +1502,40 @@ final class Chats {
         topTitleText = title(chat);
         typingUntil = 0;
         root.addView(topBar);
+        pinnedBar=Skin.text(ui,"",13,Skin.INK);
+        pinnedBar.setSingleLine(true);Skin.pad(pinnedBar,6,8);
+        pinnedBar.setOnClickListener(v->jump(pinnedId));
+        root.addView(pinnedBar);
+        updatePin(chat);
+        outbox=Skin.text(ui,"",13,Skin.INK);
+        Skin.pad(outbox,5,8);outbox.setSingleLine(true);
+        outbox.setOnClickListener(v->queueMenu());
+        root.addView(outbox);queueStatus();
         messages = plainList();
-        if (Skin.material) messages.setBackgroundColor(Skin.BG);
+        messages.setOnTouchListener(new View.OnTouchListener(){
+            float x,y;
+            Row row;
+            public boolean onTouch(View view,MotionEvent event){
+                ListView list=(ListView)view;
+                int action=event.getAction();
+                if(action==MotionEvent.ACTION_DOWN){
+                    x=event.getX();y=event.getY();
+                    int index=list.pointToPosition((int)x,(int)y);
+                    row=index<0?null:(Row)list.getItemAtPosition(index);
+                }
+                if(action==MotionEvent.ACTION_CANCEL || event.getPointerCount()!=1 ||
+                    Math.abs(event.getY()-y)>Skin.dp(ui,24) || event.getEventTime()-event.getDownTime()>480)row=null;
+                if(action==MotionEvent.ACTION_UP && row!=null && row.msgId!=null && event.getX()-x>Skin.dp(ui,66)){
+                    MotionEvent cancel=MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    list.onTouchEvent(cancel);cancel.recycle();
+                    startReply(row);row=null;
+                    return true;
+                }
+                return false;
+            }
+        });
+        if (Skin.material || Skin.metro) messages.setBackgroundColor(Skin.BG);
         else messages.setBackgroundDrawable(Bubble.stripes());
         messages.setStackFromBottom(true);
         messages.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
@@ -1327,16 +1577,25 @@ final class Chats {
         root.addView(thread, new LinearLayout.LayoutParams(-1, 0, 1));
         final EditText input = new EditText(ui);
         input.setHint("Сообщение");
+        if(Skin.metro)input.setHintTextColor(Skin.FADED);
         input.setTextColor(Skin.INK);
         input.setBackgroundDrawable(Skin.field(ui));
         Skin.pad(input, 6, 8);
         Button attach = Skin.button(ui, "+", Skin.GLASS, 0xff5b8fc4, 16);
         final Button send = Skin.button(ui, "Отпр.", Skin.GREEN, 0xff3f8a2a, 13);
-        LinearLayout panel = new LinearLayout(ui);
+        final ChatExtras actions=extras;
+        final Button stickers=actions.button("Стикеры",()->new StickerPicker(actions).open());
+        final Button calls=actions.button("Звонки",actions::callMenu);
+        final Button circle=actions.button("Кружок",()->actions.choose(4));
+        LinearLayout panel=Skin.metro?new LinearLayout(ui):composerPanel(ui,input,stickers,calls,circle);
         panel.setGravity(Gravity.CENTER_VERTICAL);
         panel.setBackgroundDrawable(Skin.glossy(ui, Skin.GLASS, 0, 0xffa9c9e8));
         Skin.pad(panel, 4, 4);
         panel.addView(attach);
+        panel.addView(stickers);
+        panel.addView(calls);
+        panel.addView(circle);
+        input.setMaxLines(4);
         panel.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         panel.addView(send);
 
@@ -1378,7 +1637,7 @@ voice.setOnTouchListener(new View.OnTouchListener() {
                 byte[] ogg = recorder.stop(discard);
                 if (discard) toast("Запись отменена");
                 if (ogg != null && ogg.length > 0)
-                    uploadVoice(chatId, ogg, recorder.getDurationMs(), recorder.getWave());
+                    voicePreview(chatId,ogg,recorder.getDurationMs(),recorder.getWave());
             } catch (Throwable ex) {
                 toast("Ошибка: " + ex.getMessage());
                 ex.printStackTrace();
@@ -1407,7 +1666,7 @@ panel.addView(voice);
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) {
                 long now = System.currentTimeMillis();
-                if (s.length() == 0 || now - lastTyping < 4000) return;
+                if (ui.offlineMode || s.length() == 0 || now - lastTyping < 4000) return;
                 lastTyping = now;
                 new Thread(new Runnable() {
                     public void run() {
@@ -1421,14 +1680,30 @@ panel.addView(voice);
                 else drafts.edit().putString(draftKey, s.toString()).commit();
             }
         });
-        root.addView(panel);
+        if(Skin.metro){
+            panel.removeAllViews();panel.setBackgroundColor(Skin.BG);
+            panel.addView(input,new LinearLayout.LayoutParams(-1,-2));root.addView(panel);
+            View overflow=topBar.getChildAt(2);overflow.setVisibility(View.GONE);
+            commands=new Metro.Bar(ui,new Button[]{attach,stickers,voice,send},new String[]{"файл","стикеры","голос","отпр."},"aem>",
+                new String[]{"звонки","меню чата"},n->{if(n==0)actions.callMenu();else overflow.performClick();});
+            root.addView(commands);
+        }else root.addView(panel);
         emojiBox = EmojiPanel.build(ui, input, me);
         emojiBox.setVisibility(View.GONE);
         root.addView(emojiBox);
         input.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { emojiBox.setVisibility(View.GONE); }
         });
-        ui.setContentView(root);
+        FrameLayout bounds=new FrameLayout(ui){
+            protected void onMeasure(int w,int h){
+                int width=Math.min(MeasureSpec.getSize(w),Skin.dp(ui,760));
+                getChildAt(0).getLayoutParams().width=width;
+                super.onMeasure(w,h);
+            }
+        };
+        bounds.setBackgroundColor(Skin.BG);
+        bounds.addView(root,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER_HORIZONTAL));
+        ui.setContentView(bounds);
 
         attach.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -1438,57 +1713,49 @@ panel.addView(voice);
         attach.setOnLongClickListener(new View.OnLongClickListener() {
             public boolean onLongClick(View v) { toggleEmoji(); return true; }
         });
-        send.setOnClickListener(new View.OnClickListener() {
-            long cid;
-            String pending;
-            Map<String,Object> pendingLink;
-            public void onClick(View v) {
-                final String text = input.getText().toString().trim();
-                if (text.length() == 0) return;
-                final Map<String,Object> link = replyLink;
-                if (!text.equals(pending) || pendingLink != link) cid = System.currentTimeMillis();
-                pending = text;
-                pendingLink = link;
-                final Map<String,Object> message = map("text",text,"cid",cid,
-                        "elements",new ArrayList<>(),"attaches",new ArrayList<>());
-                if (link != null) message.put("link",link);
-                send.setEnabled(false);
-                send.setText("…");
-                new Thread(new Runnable() {
-                    public void run() {
-                        boolean ok = false;
-                        try {
-                            ui.client().request(64,map("chatId",chatId,"notify",true,"message",message));
-                            ok = true;
-                        } catch (Exception ignored) { }
-                        final boolean sent = ok;
-                        ui.runOnUiThread(new Runnable() {
-                            public void run() {
-                                send.setEnabled(true);
-                                if (!sent) {
-                                    send.setText("Ещё раз");
-                                    toast("Отправка не подтверждена. Проверьте чат перед повтором.");
-                                    return;
-                                }
-                                pending = null;
-                                send.setText("Отпр.");
-                                if (current == chat && input.getWindowToken() != null) {
-                                    if (text.equals(input.getText().toString().trim())) input.setText("");
-                                    if (replyLink == link) clearReply();
-                                    history(chat);
-                                } else if (text.equals(drafts.getString(draftKey,"").trim())) {
-                                    drafts.edit().remove(draftKey).apply();
-                                }
-                            }
-                        });
-                    }
-                }).start();
-            }
+        send.setOnClickListener(v->queueText(input,chatId,false));
+        send.setOnLongClickListener(v->{
+            if(input.length()==0)toast("Введите сообщение");
+            else Skin.dialog(ui).setMessage("Отправить текст без уведомления?")
+                .setPositiveButton("Отправить",(d,i)->{if(current==chat)queueText(input,chatId,true);})
+                .setNegativeButton("Отмена",null).show();
+            return true;
         });
         Motion.screen(root,ui.motion(),1,true);
         history(chat);
     }
 
+    private void queueText(EditText input,Object chatId,boolean silent){
+        String text=input.getText().toString().trim();
+        if(text.isEmpty())return;
+        Map<String,Object> msg=map("text",text,"cid",System.currentTimeMillis(),
+                "elements",Collections.emptyList(),"attaches",Collections.emptyList());
+        if(replyLink!=null)msg.put("link",replyLink);
+        if(silent)msg.put("_localSilent",true);
+        try {store.enqueue(me,chatId,msg);}
+        catch(Exception e){toast("Не сохранено: "+e.getMessage());return;}
+        input.setText("");clearReply();queueStatus();drain();
+    }
+
+    static LinearLayout composerPanel(MainActivity ui,EditText input,Button stickers,Button calls,Button circle){
+        return new LinearLayout(ui){
+            protected void onMeasure(int w,int h){
+                int width=MeasureSpec.getSize(w);
+                int free=width-getPaddingLeft()-getPaddingRight()-Skin.dp(ui,152);
+                for(int i=0;i<getChildCount();i++){
+                    View child=getChildAt(i);
+                    if(child==input)continue;
+                    child.measure(MeasureSpec.UNSPECIFIED,h);
+                    if(child!=stickers && child!=calls && child!=circle)free-=child.getMeasuredWidth();
+                }
+                boolean wide=width>=Skin.dp(ui,400) && free>=stickers.getMeasuredWidth()+calls.getMeasuredWidth();
+                stickers.setVisibility(wide?VISIBLE:GONE);
+                calls.setVisibility(wide?VISIBLE:GONE);
+                circle.setVisibility(wide && free>=stickers.getMeasuredWidth()+calls.getMeasuredWidth()+circle.getMeasuredWidth()?VISIBLE:GONE);
+                super.onMeasure(w,h);
+            }
+        };
+    }
     private void toggleEmoji() {
         if (emojiBox == null) return;
         if (emojiBox.getVisibility() == View.VISIBLE) {
@@ -1507,9 +1774,31 @@ panel.addView(voice);
         final EditText field = new EditText(ui);
         field.setSingleLine(true);
         field.setHint("Текст сообщения");
-        Skin.dialog(ui).setTitle("Поиск по загруженным сообщениям")
+        ChatExtras targetChat=extras;
+        Skin.dialog(ui).setTitle("Поиск в переписке")
+            .setNeutralButton("Вся история",(d,i)->{
+                String q=field.getText().toString().trim();
+                if(q.isEmpty())return;
+                targetChat.async(()->{
+                    Map<?,?> answer=ui.client().request(73,map("chatId",targetChat.id,"query",q,"count",40));
+                    List<Map<?,?>> hits=new ArrayList<>();
+                    List<String> labels=new ArrayList<>();
+                    for(Object item:ChatExtras.list(answer.get("result"))){
+                        Map<?,?> m=ChatExtras.obj(item);
+                        if(m.get("message") instanceof Map)m=ChatExtras.obj(m.get("message"));
+                        if(m.get("id")==null)continue;
+                        hits.add(m);
+                        labels.add(new SimpleDateFormat("dd.MM.yy HH:mm").format(new Date(messageTime(m)))+" · "+ChatExtras.str(m.get("text")));
+                    }
+                    return ()->{
+                        if(hits.isEmpty()){toast("Ничего не найдено");return;}
+                        Skin.dialog(ui).setTitle("Найдено: "+hits.size()).setItems(labels.toArray(new String[0]),
+                            (dialog,index)->context(hits.get(index))).show();
+                    };
+                });
+            })
             .setView(field).setNegativeButton("Отмена", null)
-            .setPositiveButton("Найти", new android.content.DialogInterface.OnClickListener() {
+            .setPositiveButton("На экране", new android.content.DialogInterface.OnClickListener() {
                 public void onClick(android.content.DialogInterface d, int which) {
                     if (target != messages) return;
                     String q = field.getText().toString().trim().toLowerCase();
@@ -1668,8 +1957,7 @@ panel.addView(voice);
         // быстрые реакции
         final Object chatId = current.get("id");
         LinearLayout quick = new LinearLayout(ui);
-        for (final String code : new String[] {"\uD83D\uDC4D", "\u2764", "\uD83D\uDE02",
-                "\uD83D\uDE2E", "\uD83D\uDE22", "\uD83D\uDD25"}) {
+        for (final String code : new String[] {"👍", "❤️", "🔥", "🤣", "😭", "😍"}) {
             TextView t = Skin.text(ui, "", 24, Skin.INK);
             Emoji.set(t, code);
             t.setGravity(Gravity.CENTER);
@@ -1687,6 +1975,15 @@ panel.addView(voice);
 
         action(box, dialog, "Ответить", new Runnable() {
             public void run() { startReply(row); }
+        });
+        if(admin!=null)action(box,dialog,ChatTools.number(row.msgId)==pinnedId?"Открепить сообщение":"Закрепить сообщение",()->pin(row));
+        if(plain && android.os.Build.VERSION.SDK_INT>=14)action(box,dialog,"Выделить текст",()->{
+            TextView selectable=Skin.text(ui,row.text,17,Skin.INK);
+            selectable.setBackgroundColor(Skin.BG);Skin.pad(selectable,12,12);
+            try{TextView.class.getMethod("setTextIsSelectable",boolean.class).invoke(selectable,true);}
+            catch(Exception ignored){toast("Выделение недоступно");return;}
+            ScrollView scroll=new ScrollView(ui);scroll.addView(selectable);
+            Skin.dialog(ui).setTitle("Удерживайте слово").setView(scroll).setNegativeButton("Закрыть",null).show();
         });
         if (plain) action(box, dialog, "Копировать", new Runnable() {
             public void run() {
@@ -1775,6 +2072,10 @@ panel.addView(voice);
     private void startReply(Row row) {
         replyLink = map("type", "REPLY", "messageId", row.msgId);
         String q = row.text == null ? "" : row.text;
+        if(q.length()==0 && row.media!=null && !row.media.isEmpty()){
+            Row m=row.media.get(0);
+            q=m.audio?"Голосовое":m.sticker?"Стикер":m.circle?"Кружок":m.videoAttach?"Видео":m.fileAttach?m.fileName:m.interactive!=null?Attachments.label(m.interactive):"Фото";
+        }
         if (q.length() > 50) q = q.substring(0, 50) + "...";
         if (replyLabel != null) {
             replyLabel.setText("Ответ: " + q + "  (нажмите, чтобы отменить)");
@@ -1789,7 +2090,7 @@ panel.addView(voice);
     }
 
     /** Запрос в фоне; после успеха обновляет переписку. */
-    private void run(final String doing, final int opcode, final Map<String, Object> payload) {
+    void run(final String doing, final int opcode, final Map<String, Object> payload) {
         final Map<?, ?> chat = current;
         new Thread(new Runnable() {
             public void run() {
@@ -1799,7 +2100,9 @@ panel.addView(voice);
                     if (chat != null && current == chat) history(chat);
                     if (doing != null) toast(doing);
                 } catch (Exception e) {
-                    toast(String.valueOf(e.getMessage()));
+                    if(opcode==178 && e instanceof MaxPacket.MaxError && "error.message.like.unknown.reaction".equals(((MaxPacket.MaxError)e).code))
+                        toast("MAX не поддерживает эту реакцию. Выберите другую.");
+                    else toast(String.valueOf(e.getMessage()));
                 }
             }
         }).start();
@@ -1858,9 +2161,10 @@ panel.addView(voice);
     // ---------- файлы и видео ----------
 
     private void chooseAttachment() {
-        Skin.dialog(ui).setItems(new CharSequence[] {"Фото из галереи", "Файл", "Смайлики"},
+        Skin.dialog(ui).setItems(new CharSequence[] {"Фото из галереи", "Файл", "Смайлики", "Стикеры", "Записать кружок", "Альбом", "Опрос", "Контакт MAX", "Геопозиция", "Ссылка на звонок MAX", "Видео из галереи"},
                 new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
+                        if(which>=3){extras.choose(which);return;}
                         if (which == 0) {
                             ui.startActivityForResult(new Intent(Intent.ACTION_PICK,
                                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI), 77);
@@ -2214,8 +2518,12 @@ panel.addView(voice);
             part.voiceMs = ChatTools.number(a.get("duration"));
             part.direct = Attachments.first(a,"url");
             part.attachToken = Attachments.first(a,"token","videoToken","fileToken");
-            if ("PHOTO".equals(type) || "STICKER".equals(type)) {
+            if(("POLL".equals(type)||"INLINE_KEYBOARD".equals(type)||"LOCATION".equals(type)) && depth==0){
+                part.interactive=a;
+                if("LOCATION".equals(type))append(row,Attachments.describe(a));
+            } else if ("PHOTO".equals(type) || "STICKER".equals(type)) {
                 part.sticker = "STICKER".equals(type);
+                if(part.sticker)part.stickerId=ChatTools.number(a.get("stickerId"));
                 part.photo = part.sticker ? Attachments.first(a,"previewUrl","thumbnail","url","baseUrl")
                         : Attachments.first(a,"baseUrl","url","previewUrl","thumbnail");
                 if (part.sticker) {
@@ -2246,7 +2554,7 @@ panel.addView(voice);
                 addMedia(row,nested,depth+1);
                 continue;
             }
-            if (part.photo == null && !part.videoAttach && !part.fileAttach && !(part.sticker && part.direct != null)) {
+            if (part.interactive==null && part.photo == null && !part.videoAttach && !part.fileAttach && !(part.sticker && part.direct != null)) {
                 if (!part.sticker) append(row,Attachments.describe(a));
                 continue;
             }
@@ -2283,16 +2591,30 @@ panel.addView(voice);
         if (busy) return;
         busy = true;
         final List<?> previous = loaded;
+        final boolean cacheFirst=(offline||ui.offlineMode) && previous.isEmpty() && !earlier && !quiet;
         final ListView target = messages;
-        final long from = earlier ? messageTime(previous.get(0)) - 1 : System.currentTimeMillis();
+        final boolean manual=manualRefresh==target && !quiet && !earlier;
+        if(manual)manualRefresh=null;
+        final long from = earlier ? messageTime(previous.get(0)) - 1 : Math.max(System.currentTimeMillis(), chat.get("lastMessage") instanceof Map ? messageTime(chat.get("lastMessage")) : 0L) + 86400000L;
         if (earlier) older.setEnabled(false);
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    Map<?, ?> r = ui.client().request(49, map("chatId", chat.get("id"),
-                            "from", from, "forward", 0, "backward", 30,
-                            "getMessages", true));
-                    List<?> list = (List<?>) r.get("messages");
+                    String keyCache="chat:"+chat.get("id");
+                    boolean cached=false;
+                    List<?> list=cacheFirst?(List<?>)store.read(me,keyCache):null;
+                    if(list!=null)cached=true;
+                    else try{
+                        Map<?,?> r=ui.client().request(49,map("chatId",chat.get("id"),"from",from,"forward",0,"backward",30,"getMessages",true));
+                        list=(List<?>)r.get("messages");
+                    }catch(MaxPacket.MaxError rejected){throw rejected;}
+                    catch(Exception network){
+                        if(earlier || !previous.isEmpty())throw network;
+                        list=(List<?>)store.read(me,keyCache);
+                        if(list==null)throw network;
+                        cached=true;
+                    }
+                    if(cached)toast("Офлайн · сохранённая история");
                     if (list == null) list = new ArrayList<Object>();
                     final boolean shortPage = list.size() < 30;
                     // При обычном обновлении заменяем хвост истории, включая удалённые сообщения.
@@ -2323,7 +2645,11 @@ panel.addView(voice);
                         if (s != null) ids.add(num(s));
                     }
                     ids.remove(me);
-                    loadNames(ids);
+                    if(!cached){
+                        try{loadNames(ids);}catch(Exception ignored){}
+                        if(!quiet || previous.isEmpty() || page.size()!=previous.size() || (!page.isEmpty() && messageTime(page.get(page.size()-1))!=messageTime(previous.get(previous.size()-1))))
+                            store.save(me,keyCache,page.subList(Math.max(0,page.size()-60),page.size()));
+                    }
                     String chatType = String.valueOf(chat.get("type"));
                     boolean group = "CHAT".equals(chatType);
                     long othersRead = readByOthers(chat);
@@ -2365,7 +2691,10 @@ panel.addView(voice);
                                     ? String.valueOf(((Map<?, ?>) inner).get("text")) : "";
                             if ("FORWARD".equals(String.valueOf(link.get("type")))) {
                                 row.quote = "Пересланное" + (innerText.length() > 0 ? ": " + innerText : "");
-                            } else if (innerText.length() > 0) {
+                            } else if ("REPLY".equals(link.get("type"))) {
+                                row.quoteId=link.get("messageId");
+                                if(row.quoteId==null)row.quoteId=ChatExtras.obj(inner).get("id");
+                                if(innerText.isEmpty())innerText="к сообщению";
                                 row.quote = "Ответ: " + innerText;
                             }
                         }
@@ -2379,19 +2708,20 @@ panel.addView(voice);
                             }
                             if (sb.length() > 0) row.reactions = sb.toString().trim();
                         }
-                        row.time = fmt.format(when);
+                        row.time = (ChatTools.number(m.get("updateTime"))>when.getTime()?"изменено · ":"")+fmt.format(when);
                         row.text = m.get("text") == null ? "" : String.valueOf(m.get("text"));
                         if (Attachments.forwarded(m) != null) row.quote = "Пересланное";
                         addMedia(row,m,0);
                         if (row.text.isEmpty() && row.media == null && row.quote == null)
                             row.text = "Сообщение без текста";
-                        signature.append(':').append(Attachments.preview(m));
+                        signature.append(row.time).append(Attachments.preview(m));
+                        if(row.media!=null)for(Row part:row.media)if(part.interactive!=null)signature.append(part.interactive.hashCode());
                         signature.append(':').append(m.get("id")).append(row.text.hashCode()).append(row.ticks).append(row.reactions);
                         rows.add(row);
                     }
                     // отмечаем входящие прочитанными, чтобы у собеседника появились синие галочки
                     String key = chat.get("id") + ":" + lastIncoming;
-                    if (!earlier && current == chat && ui.foreground && lastIncoming != null && !key.equals(markedKey)) {
+                    if (!cached && !earlier && current == chat && ui.foreground && lastIncoming != null && !key.equals(markedKey)) {
                         markedKey = key;
                         try {
                             ui.client().request(50, map("type", "READ_MESSAGE", "chatId", chat.get("id"),
@@ -2400,6 +2730,7 @@ panel.addView(voice);
                             // не критично, попробуем при следующем новом сообщении
                         }
                     }
+                    final boolean fromCache=cached;
                     final String newSig = signature.toString();
                     ui.runOnUiThread(new Runnable() {
                         public void run() {
@@ -2429,9 +2760,12 @@ panel.addView(voice);
                                 older.setVisibility(View.GONE);
                                 if (earlier) toast(page.size() >= 300 ? "Лимит просмотра: 300 сообщений" : "Начало переписки");
                             }
-                            if (newSig.equals(sig)) return;
+                            if(manual && !fromCache){
+                                toast("Переписка обновлена");
+                            }
+                            if (!manual && newSig.equals(sig)) return;
                             sig = newSig;
-                            boolean atEnd = !earlier && (messages.getAdapter() == null
+                            boolean atEnd = !earlier && (manual || messages.getAdapter() == null
                                     || messages.getLastVisiblePosition() >= shown - 1);
                             int pos = messages.getFirstVisiblePosition();
                             View first = messages.getChildAt(0);
@@ -2472,6 +2806,8 @@ panel.addView(voice);
         }).start();
     }
 boolean back() {
+    if(Skin.metro && commands!=null && commands.close())return true;
+    if(current==null && archive){archive=false;showMain(0);return true;}
     if (current == null) return false;
     if (emojiBox != null && emojiBox.getVisibility() == View.VISIBLE) {
         emojiBox.setVisibility(View.GONE);
@@ -2485,4 +2821,183 @@ boolean back() {
 
 
 
+    private void toggleOffline(boolean on){
+        if(on && draining){toast("Дождитесь окончания отправки");return;}
+        if(on && store.read(me,"home")==null){toast("Список ещё не сохранён. Обновите чаты");return;}
+        ui.offlineMode(on);
+        offline=on;
+        showMain(0);
+        if(!on){drain();refreshList();}
+    }
+    private void snapshot(List<?> page){
+        Map<String,Object> contact=map("id",me,"names",Collections.singletonList(map("name",myName)));
+        store.save(me,"home",map("profile",map("contact",contact),"chats",page,"names",new HashMap<>(names)));
+    }
+    void notification(Intent intent){
+        if(intent==null || intent.getLongExtra("uid",0)!=me)return;
+        String id=intent.getStringExtra("chat");
+        if(id==null)return;
+        intent.removeExtra("chat");
+        if(id.isEmpty()){showMain(0);return;}
+        for(Object o:chats)if(id.equals(String.valueOf(ChatExtras.obj(o).get("id")))){
+            showChat(ChatExtras.obj(o));return;
+        }
+        toast("Чат пока не загружен");
+    }
+    void shutdown(){
+        closed=true;
+        stopPolling();
+        if(extras!=null)extras.stopGPS();
+        VoicePlay.stop();
+    }
+    void sent(Map<String,Object> reply){
+        if(reply!=null && replyLink==reply)clearReply();
+        sig="";
+        if(current!=null)history(current);
+    }
+    List<Long> contactIds(){
+        List<Long> ids=new ArrayList<>();
+        for(Object chat:chats){
+            long peer=peer(ChatExtras.obj(chat));
+            if(peer!=0 && !ids.contains(peer))ids.add(peer);
+        }
+        return ids;
+    }
+    String person(long uid){return uid==me?myName:names.containsKey(uid)?names.get(uid):"ID "+uid;}
+    private void toggleSound(String id){
+        boolean mute=!pins.getBoolean("silent"+id,false);
+        pins.edit().putBoolean("silent"+id,mute).apply();
+        toast(mute?"Уведомления без звука":"Звук включён");
+    }
+    private void voicePreview(Object chatId,byte[] ogg,int ms,byte[] wave){
+        ChatExtras target=extras;
+        if(target==null)return;
+        String key="recording:"+System.currentTimeMillis();
+        VoicePlay.stop();
+        Button play=target.button("Слушать / пауза",()->VoicePlay.toggle(ui,key,ogg));
+        android.app.AlertDialog dialog=Skin.dialog(ui).setTitle("Голосовое · "+ms/1000+" с")
+            .setView(play).setPositiveButton("Отправить",(d,i)->{if(target.active())uploadVoice(chatId,ogg,ms,wave);})
+            .setNegativeButton("Удалить",null).create();
+        dialog.setOnDismissListener(d->VoicePlay.stop());
+        dialog.show();
+    }
+    private void updatePin(Map<?,?> chat){
+        Map<?,?> pin=ChatExtras.obj(chat.get("pinnedMessage"));
+        pinnedId=ChatTools.number(pin.get("id"));
+        pinnedBar.setVisibility(pinnedId==0?View.GONE:View.VISIBLE);
+        pinnedBar.setText("Закреплено · "+(pin.get("text")==null?Attachments.preview(pin):pin.get("text")));
+        pinnedBar.setTag(pin);
+    }
+    private void pin(Row row){
+        ChatExtras target=extras;
+        boolean remove=pinnedId==ChatTools.number(row.msgId);
+        target.confirm(remove?"Открепить сообщение для всех?":"Закрепить сообщение для всех?",()->target.async(()->{
+            Map<?,?> res=ui.client().request(55,map("chatId",target.id,"notifyPin",false,"pinMessageId",remove?0L:row.msgId));
+            return ()->{
+                Map<?,?> chat=ChatExtras.obj(res.get("chat"));
+                updatePin(chat.containsKey("pinnedMessage")?chat:map("pinnedMessage",remove?null:map("id",row.msgId,"text",row.text)));
+                refreshList();
+            };
+        }));
+    }
+    private void queueStatus(){
+        if(outbox==null || current==null)return;
+        int n=0,failed=0;
+        for(LocalStore.Pending p:store.pending(me))if(p.chat==num(current.get("id"))){
+            n++;if(p.failed)failed++;
+        }
+        outbox.setVisibility(n==0?View.GONE:View.VISIBLE);
+        outbox.setText("В очереди: "+n+(failed>0?" · Ошибок: "+failed:"")+" ›");
+    }
+    private void queueMenu(){
+        List<LocalStore.Pending> items=store.pending(me);
+        if(items.isEmpty()){toast("Очередь пуста");return;}
+        List<String> labels=new ArrayList<>();
+        for(LocalStore.Pending p:items){
+            String name="Чат "+p.chat;
+            for(Object c:chats)if(ChatTools.number(ChatExtras.obj(c).get("id"))==p.chat){name=title(ChatExtras.obj(c));break;}
+            labels.add(name+" · "+(p.failed?"Не отправлено":sending==p.cid?"Отправка":"Ожидает")+"\n"+p.msg.get("text"));
+        }
+        Skin.dialog(ui).setTitle("Очередь отправки").setItems(labels.toArray(new String[0]),(d,i)->{
+            LocalStore.Pending p=items.get(i);
+            Skin.dialog(ui).setMessage(labels.get(i)).setPositiveButton("Повторить",(a,b)->changePending(p,0))
+                .setNegativeButton("Убрать",(a,b)->changePending(p,-1)).show();
+        }).show();
+    }
+    private void changePending(LocalStore.Pending p,int state){
+        if(draining){toast("Идёт отправка, попробуйте позже");return;}
+        store.change(me,p.cid,state);queueStatus();drain();
+    }
+    private void drain(){
+        if(closed || draining || ui.offlineMode)return;
+        List<LocalStore.Pending> items=store.pending(me);
+        if(items.isEmpty())return;
+        draining=true;
+        new Thread(()->{
+            try{
+                for(LocalStore.Pending p:items){
+                    if(closed)return;
+                    if(p.failed)continue;
+                    sending=p.cid;
+                    try{
+                        MaxPacket client=ui.client();
+                        if(closed)return;
+                        Map<Object,Object> outgoing=new LinkedHashMap<Object,Object>(p.msg);
+                        boolean silent=Boolean.TRUE.equals(outgoing.remove("_localSilent"));
+                        client.request(64,map("chatId",p.chat,"notify",!silent,"message",outgoing));
+                        store.change(me,p.cid,-1);
+                        poll.post(()->{if(!closed && current!=null && num(current.get("id"))==p.chat)history(current);});
+                    }catch(MaxPacket.MaxError rejected){store.change(me,p.cid,1);}
+                    catch(Exception network){break;}
+                }
+            }finally{
+                sending=0;
+                poll.post(()->{draining=false;if(!closed)queueStatus();});
+            }
+        }).start();
+    }
+    private void jump(Object id){
+        if(messages==null)return;
+        for(int i=0;i<messages.getCount();i++){
+            Row r=(Row)messages.getItemAtPosition(i);
+            if(String.valueOf(id).equals(String.valueOf(r.msgId))){
+                messages.setSelectionFromTop(i,messages.getHeight()/4);return;
+            }
+        }
+        Map<?,?> source=ChatExtras.obj(pinnedBar.getTag());
+        for(Object item:loaded){
+            Map<?,?> inner=ChatExtras.obj(ChatExtras.obj(ChatExtras.obj(item).get("link")).get("message"));
+            if(String.valueOf(id).equals(String.valueOf(inner.get("id")))){source=inner;break;}
+        }
+        if(!String.valueOf(id).equals(String.valueOf(source.get("id")))){toast("Оригинал недоступен");return;}
+        context(source);
+    }
+    private void context(Map<?,?> source){
+        ChatExtras target=extras;
+        long time=ChatTools.number(source.get("time"));
+        if(time==0){toast("Исходное сообщение недоступно");return;}
+        target.async(()->{
+            List<?> page=ChatExtras.list(ui.client().request(49,map("chatId",target.id,"from",time,"forward",6,"backward",6,"getMessages",true)).get("messages"));
+            List<Map<?,?>> ordered=new ArrayList<>();
+            for(Object o:page)ordered.add(ChatExtras.obj(o));
+            Collections.sort(ordered,(a,b)->Long.valueOf(messageTime(a)).compareTo(messageTime(b)));
+            return ()->{
+                LinearLayout pane=target.box();
+                TextView selected=null;
+                for(Map<?,?> m:ordered){
+                    boolean match=String.valueOf(m.get("id")).equals(String.valueOf(source.get("id")));
+                    TextView text=Skin.text(ui,person(ChatTools.number(m.get("sender")))+" · "+
+                        new SimpleDateFormat("dd.MM HH:mm").format(new Date(messageTime(m)))+"\n"+
+                        ChatExtras.str(m.get("text"))+" "+Attachments.preview(m),14,Skin.INK);
+                    Skin.pad(text,6,8);pane.addView(text);
+                    if(match){selected=text;text.setBackgroundColor(Skin.GLASS[0]);text.setTypeface(Typeface.DEFAULT_BOLD);}
+                }
+                if(selected==null){toast("Сообщение уже недоступно");return;}
+                TextView anchor=selected;
+                ScrollView scroll=target.scroll(pane);
+                Skin.dialog(ui).setView(scroll).setNegativeButton("Закрыть",null).show();
+                scroll.post(()->scroll.scrollTo(0,Math.max(0,anchor.getTop()-scroll.getHeight()/4)));
+            };
+        });
+    }
 }

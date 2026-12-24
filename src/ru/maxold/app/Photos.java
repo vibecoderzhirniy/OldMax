@@ -19,6 +19,7 @@ final class Photos {
     static void avatar(final MainActivity ui, final String url, final ImageView view) {
         Bitmap ready = small.get(url);
         if (ready != null) { view.setImageBitmap(ready); return; }
+        if(ui.offlineMode)return;
         avatars.execute(new Runnable() {
             public void run() {
                 try {
@@ -40,6 +41,7 @@ final class Photos {
         view.setImageResource(android.R.drawable.ic_menu_gallery);
         Bitmap ready = full ? null : cache.get(url);
         if (ready != null) { view.setImageBitmap(ready); return; }
+        if(ui.offlineMode)return;
         images.execute(new Runnable() {
             public void run() {
                 Bitmap b = null;

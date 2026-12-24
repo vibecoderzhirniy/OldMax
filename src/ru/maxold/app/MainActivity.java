@@ -18,6 +18,19 @@ public class MainActivity extends Activity {
     private EditText input;
     private Button button;
     private SharedPreferences prefs;
+    volatile boolean offlineMode;
+
+    void offlineMode(boolean on){
+        offlineMode=on;
+        prefs.edit().putBoolean("offlineMode",on).commit();
+        if(on){
+            chats.stopPolling();
+            stopService(new android.content.Intent(this,KeepAliveService.class));
+            MaxPacket old=max;
+            max=null;
+            if(old!=null)new Thread(old::close).start();
+        }else resumePolling();
+    }
     private volatile MaxPacket max;
     private volatile int step = PHONE;
     private String smsToken, trackId, currentPhone;
@@ -36,7 +49,7 @@ public class MainActivity extends Activity {
     private final Runnable ping = new Runnable() {
         public void run() {
             final MaxPacket c = max;
-            if (c != null && c.alive) new Thread(new Runnable() {
+            if (!offlineMode && c != null && c.alive) new Thread(new Runnable() {
                 public void run() {
                     try { c.request(1, map("interactive", true)); }
                     catch (Exception ignored) { }
@@ -65,6 +78,8 @@ public class MainActivity extends Activity {
             }
         });
         prefs = getPreferences(MODE_PRIVATE);
+        Skin.load(this);
+        offlineMode=prefs.contains("token") && prefs.getBoolean("offlineMode",false);
 
         // ---------- стартовый экран ----------
         LinearLayout w = new LinearLayout(this);
@@ -73,6 +88,7 @@ public class MainActivity extends Activity {
         w.setBackgroundDrawable(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {0xffe6f8d8, 0xffbfe6a2, 0xff86cc5c}));
+        if(Skin.metro || Skin.material)w.setBackgroundColor(Skin.BG);
         Skin.pad(w, 20, 22);
         w.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
         ImageView logo = new ImageView(this);
@@ -94,7 +110,7 @@ public class MainActivity extends Activity {
         Button start = Skin.button(this, "Начать общение", Skin.GREEN, 0xff3f8a2a, 17);
         start.setBackgroundDrawable(Skin.glossy(this, Skin.GREEN, 24, 0xff3f8a2a));
         start.setTextColor(0xffffffff);
-        start.setShadowLayer(1, 0, 1, 0xff2c6a14);
+        if(!Skin.metro)start.setShadowLayer(1, 0, 1, 0xff2c6a14);
         Skin.pad(start, 12, 12);
         act.addView(start, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout small = new LinearLayout(this);
@@ -130,6 +146,8 @@ public class MainActivity extends Activity {
         input.setTextSize(18);
         input.setTextColor(Skin.INK);
         input.setBackgroundDrawable(Skin.glossy(this, new int[] {0xffeeeeee, 0xffffffff}, 8, 0xff7fbf6a));
+        if(Skin.metro || Skin.material)input.setBackgroundDrawable(Skin.field(this));
+        if(Skin.metro)input.setHintTextColor(Skin.FADED);
         Skin.pad(input, 8, 10);
         button = Skin.button(this, "", Skin.GREEN, 0xff3f8a2a, 16);
         Skin.pad(button, 10, 12);
@@ -196,7 +214,7 @@ public class MainActivity extends Activity {
         show(prefs.contains("token") ? DONE : PHONE);
         createTokenDir();
         handler.postDelayed(ping, 10000);
-        if (prefs.contains("token")) button.post(new Runnable() {
+        if (prefs.contains("token")) welcome.post(new Runnable() {
             public void run() { button.performClick(); }
         });
 
@@ -207,6 +225,12 @@ public class MainActivity extends Activity {
                 new Thread(new Runnable() {
                     public void run() {
                         try {
+                            if(step==DONE && offlineMode && chats==null){
+                                Map<?,?> cached=LocalStore.get(MainActivity.this).offline(sessionToken());
+                                if(cached!=null){Chats.cached(MainActivity.this,cached);return;}
+                                offlineMode=false;
+                                prefs.edit().remove("offlineMode").apply();
+                            }
                             act(text);
                         } catch (MaxPacket.MaxError e) {
                             print("Сервер: " + e.getMessage());
@@ -227,6 +251,10 @@ public class MainActivity extends Activity {
                                 print("Код устарел. Запросите новый и вводите сразу, не ждите.");
                             }
                         } catch (Exception e) {
+                            if(step==DONE && e instanceof java.io.IOException && chats==null){
+                                Map<?,?> cached=LocalStore.get(MainActivity.this).offline(sessionToken());
+                                if(cached!=null){Chats.cached(MainActivity.this,cached);return;}
+                            }
                             print("ОШИБКА: " + e);
                         }
                         runOnUiThread(new Runnable() {
@@ -241,7 +269,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(ping);
-        if (chats != null) chats.stopPolling();
+        if (chats != null) chats.shutdown();
         stopService(new android.content.Intent(this, KeepAliveService.class));
         final MaxPacket c = max;
         if (c != null) new Thread(new Runnable() {
@@ -476,6 +504,39 @@ public class MainActivity extends Activity {
     }
 
     Chats chats;
+    private float swipeX,swipeY;
+    private boolean swiping;
+
+    Runnable stopMedia;
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){
+        if(Skin.metro && motion()!=0)Metro.touch(getWindow().getDecorView(),e);
+        int action=e.getAction();
+        if(action==android.view.MotionEvent.ACTION_DOWN){
+            swiping=Skin.metro && chats!=null && chats.canSwipe() && e.getY()>Skin.dp(this,50);
+            swipeX=e.getX();swipeY=e.getY();
+        }
+        if(e.getPointerCount()!=1 || Math.abs(e.getY()-swipeY)>Skin.dp(this,35)
+                || e.getEventTime()-e.getDownTime()>500)swiping=false;
+        if(swiping && action==android.view.MotionEvent.ACTION_UP && chats!=null
+                && chats.canSwipe() && Math.abs(e.getX()-swipeX)>Skin.dp(this,78)){
+            swiping=false;
+            android.view.MotionEvent cancel=android.view.MotionEvent.obtain(e);
+            cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);cancel.recycle();
+            chats.swipeTab(e.getX()<swipeX?1:-1);
+            return true;
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    String sessionToken(){ return prefs.getString("token",""); }
+
+    @Override protected void onNewIntent(android.content.Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if(chats!=null)chats.notification(intent);
+    }
+
     volatile boolean foreground = true;
 
     boolean notifyOn() { return prefs.getBoolean("notify", false); }
@@ -483,12 +544,14 @@ public class MainActivity extends Activity {
     void setNotify(boolean on) {
         prefs.edit().putBoolean("notify", on).commit();
         android.content.Intent service = new android.content.Intent(this, KeepAliveService.class);
-        if (on) startService(service);
+        if (on && !offlineMode) startService(service);
         else stopService(service);
     }
 
     /** Системное уведомление о новом сообщении, когда приложение свёрнуто. */
-    void notifyMessage(String who, String text) {
+    void notifyMessage(String who,String text){notifyMessage(who,text,"update",0,false);}
+
+    void notifyMessage(String who, String text, String chatId, long uid, boolean muted) {
         if (!notifyOn()) return;
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager)
@@ -496,14 +559,18 @@ public class MainActivity extends Activity {
             android.app.Notification n = new android.app.Notification(R.drawable.icon,
                     who + ": " + text, System.currentTimeMillis());
             android.content.Intent open = new android.content.Intent(this, MainActivity.class);
-            open.setAction(android.content.Intent.ACTION_MAIN);
-            open.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
-            open.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                    | android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            Notes.info(n, this, who, text, android.app.PendingIntent.getActivity(this, 0, open, 0));
+            String tag=uid+"/"+chatId;
+            open.setAction("ru.maxold.app.CHAT."+tag);
+            open.putExtra("chat",chatId).putExtra("uid",uid);
+            open.setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            android.app.PendingIntent target=android.app.PendingIntent.getActivity(this,0,open,android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            Notes.info(n,this,who,text,target);
+            if(android.os.Build.VERSION.SDK_INT>=16 && getSharedPreferences("appearance",0).getBoolean("expanded",false))
+                n=Notes.expanded(this,n,who,text,target);
             n.flags |= android.app.Notification.FLAG_AUTO_CANCEL;
-            n.defaults |= android.app.Notification.DEFAULT_SOUND | android.app.Notification.DEFAULT_LIGHTS;
-            nm.notify(1, n);
+            n.defaults |= android.app.Notification.DEFAULT_LIGHTS;
+            if(!muted)n.defaults |= android.app.Notification.DEFAULT_SOUND;
+            nm.notify(tag,2,n);
         } catch (Exception e) {
             android.util.Log.w("OldMax", "Не удалось показать уведомление", e);
         }
@@ -517,6 +584,11 @@ public class MainActivity extends Activity {
     void setMotion(int level) { prefs.edit().putInt("motion",level).apply(); }
 
     void logout() {
+        offlineMode=false;
+        prefs.edit().remove("offlineMode").apply();
+        if(chats!=null)chats.shutdown();
+        try { LocalStore.get(this).reset(); } catch(Exception ignored){}
+        ((android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE)).cancelAll();
         prefs.edit().remove("token").putBoolean("web", false).commit();
         final MaxPacket c = max;
         if (c != null) new Thread(new Runnable() {
@@ -528,6 +600,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
+        if(request>=80 && request<=82 && chats!=null){
+            ChatExtras target=chats.picker;
+            chats.picker=null;
+            if(target!=null)target.result(request,result==RESULT_OK && data!=null?data.getData():null);
+            return;
+        }
         if (request == 79 && chats != null) {
             chats.avatarPicked(result == RESULT_OK && data != null ? data.getData() : null);
             return;
@@ -571,6 +649,7 @@ public class MainActivity extends Activity {
 
     /** Живое соединение: после обрыва подключается и входит заново. */
     synchronized MaxPacket client() throws Exception {
+        if(offlineMode)throw new java.io.IOException("Включён офлайн-режим");
         if (max == null || !max.alive) {
             max = new MaxPacket(this, prefs.getString("deviceId", ""),
                     prefs.getBoolean("web", false));
@@ -606,6 +685,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if(stopMedia!=null)stopMedia.run();
         super.onPause();
         foreground = false;
         if (chats != null && !notifyOn()) chats.stopPolling();
@@ -621,11 +701,11 @@ public class MainActivity extends Activity {
             // нечего убирать
         }
         resumePolling();
-        if (chats != null) Update.check(this);
+        if (!offlineMode && chats != null) Update.check(this);
     }
 
     void resumePolling() {
-        if (chats == null || isFinishing()) return;
+        if (offlineMode || chats == null || isFinishing()) return;
         if (foreground || notifyOn()) chats.startPolling();
         if (notifyOn()) {
             startService(new android.content.Intent(this, KeepAliveService.class));

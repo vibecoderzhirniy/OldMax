@@ -10,6 +10,15 @@ final class Motion {
 
     static void screen(View view, int level, int direction, boolean chat) {
         if (level == 0) return;
+        if(Skin.metro){
+            AnimationSet slide=new AnimationSet(false);
+            TranslateAnimation travel=new TranslateAnimation(SELF,direction*(level==1?.12f:.52f),SELF,0,SELF,0,SELF,0);
+            travel.setInterpolator(new DecelerateInterpolator(2));
+            travel.setDuration(level==1?150:310);
+            slide.addAnimation(travel);
+            view.startAnimation(slide);
+            return;
+        }
         boolean lite = level == 1;
         float distance = direction * (lite ? .09f : chat ? .56f : .23f);
         AnimationSet set = new AnimationSet(true);
@@ -22,6 +31,13 @@ final class Motion {
 
     static void lift(View view, int level, boolean right) {
         if (level == 0 || view == null) return;
+        if(Skin.metro){
+            TranslateAnimation fly=new TranslateAnimation(SELF,right?.24f:-.24f,SELF,0,SELF,.42f,SELF,0);
+            fly.setDuration(level==1?120:230);
+            fly.setInterpolator(new DecelerateInterpolator(2));
+            view.startAnimation(fly);
+            return;
+        }
         AnimationSet set = new AnimationSet(true);
         set.addAnimation(new TranslateAnimation(0,0,Skin.dp(view.getContext(),level == 1 ? 7 : 18),0));
         if (level == 2) {

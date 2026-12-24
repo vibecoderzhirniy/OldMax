@@ -35,6 +35,12 @@ final class Attachments {
     }
 
     static String describe(Map<?,?> a) {
+        if("CALL".equals(type(a))){
+            long ms=ChatTools.number(a.get("durationMs"));
+            if(ms<=0)ms=ChatTools.number(a.get("duration"));
+            String kind="VIDEO".equals(a.get("callType"))?"Видеозвонок":"Звонок";
+            return kind+" · "+ChatExtras.duration(ms);
+        }
         String detail = first(a,"title","name","text","question","address","phone","event");
         String url = first(a,"url","link");
         if ("SHARE".equals(type(a)) && url != null)

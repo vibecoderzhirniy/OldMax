@@ -58,7 +58,14 @@ final class VoicePlay {
     }
 
     static synchronized void toggle(final MainActivity ui, final String u) {
+        toggle(ui,u,null);
+    }
+
+    static synchronized void toggle(final MainActivity ui, final String u, final byte[] local) {
         if (u.equals(url) && track != null) {
+            if(playing && total>0 && track.getPlaybackHeadPosition()>=total){
+                release();toggle(ui,u,local);return;
+            }
             if (playing) {
                 track.pause();
                 playing = false;
@@ -76,7 +83,7 @@ final class VoicePlay {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    short[] pcm = decode(Photos.download(ui, u));
+                    short[] pcm = decode(local == null ? Photos.download(ui, u) : local);
                     if (pcm == null || pcm.length == 0) throw new Exception("не удалось раскодировать");
                     AudioTrack t = new AudioTrack(AudioManager.STREAM_MUSIC, RATE,
                             AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,

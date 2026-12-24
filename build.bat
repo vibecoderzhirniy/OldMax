@@ -60,7 +60,7 @@ if not exist libs\armeabi\libopus.so (
     )
 )
 
-if exist build rmdir /s /q build
+for %%D in (gen classes dex) do if exist build\%%D rmdir /s /q build\%%D
 mkdir build\gen build\classes build\dex
 
 if exist assets\emoji.zip goto :emoji_ok
@@ -77,7 +77,7 @@ if not exist assets\emoji.zip goto :fail
 if exist assets\emoji rmdir /s /q assets\emoji
 :emoji_ok
 echo Emoji OK
-mkdir build\assets\licenses
+if not exist build\assets\licenses mkdir build\assets\licenses
 copy /Y LICENSE build\assets\licenses\GPL-3.0.txt >nul || goto :fail
 copy /Y NOTICE build\assets\licenses\NOTICE.txt >nul || goto :fail
 copy /Y LICENSES\*.txt build\assets\licenses\ >nul || goto :fail
@@ -94,7 +94,7 @@ for %%F in (assets\licenses\*.txt) do (
 popd
 
 dir /s /b src\*.java build\gen\*.java > build\sources.txt
-"%JB%\javac.exe" -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:-options -bootclasspath "%PLATFORM%" -classpath "%CP%" -d build\classes @build\sources.txt || goto :fail
+"%JB%\javac.exe" -encoding UTF-8 --release 8 -classpath "%PLATFORM%;%CP%" -d build\classes @build\sources.txt || goto :fail
 "%JB%\jar.exe" cf build\classes.jar -C build\classes . || goto :fail
 
 "%JB%\java.exe" -cp "%BT%\lib\d8.jar" com.android.tools.r8.R8 --release --min-api 9 --lib "%PLATFORM%" --pg-conf rules.pro --output build\dex build\classes.jar %JARS% || goto :fail
@@ -115,8 +115,16 @@ if not exist libs\armeabi\liboldwebp.so (
     copy /Y build\webplibs\armeabi\liboldwebp.so libs\armeabi\ >nul || goto :fail
 )
 copy /Y libs\armeabi\liboldwebp.so build\lib\armeabi\ >nul || goto :fail
+copy /Y libs\armeabi\liboldcircle.so build\lib\armeabi\ >nul || goto :fail
+if not exist build\lib\armeabi-v7a mkdir build\lib\armeabi-v7a
+copy /Y build\lib\armeabi\*.so build\lib\armeabi-v7a\ >nul || goto :fail
+set "EXTRA=lib/armeabi/libopus.so lib/armeabi/liboldwebp.so"
+if exist libs\armeabi\libjingle_peerconnection_so.so (
+    copy /Y libs\armeabi\libjingle_peerconnection_so.so build\lib\armeabi-v7a\ >nul || goto :fail
+    set "EXTRA=lib/armeabi-v7a/libjingle_peerconnection_so.so"
+)
 pushd build
-"%BT%\aapt.exe" add base.apk lib/armeabi/libopus.so lib/armeabi/liboldwebp.so
+"%BT%\aapt.exe" add base.apk %EXTRA% lib/armeabi-v7a/libopus.so lib/armeabi-v7a/liboldwebp.so lib/armeabi-v7a/liboldcircle.so
 if errorlevel 1 (
     popd
     echo ОШИБКА: не удалось добавить libopus.so в APK
