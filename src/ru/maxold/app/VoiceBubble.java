@@ -20,6 +20,7 @@ final class VoiceBubble extends View {
         this.url = url;
         this.ms = ms;
         this.wave = wave;
+        setContentDescription("Голосовое сообщение, " + time(ms));
         setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 VoicePlay.toggle(VoiceBubble.this.ui, VoiceBubble.this.url);
@@ -32,7 +33,7 @@ final class VoiceBubble extends View {
 
     @Override
     protected void onMeasure(int w, int h) {
-        setMeasuredDimension(resolveSize(dp(170), w), dp(46));
+        setMeasuredDimension(resolveSize(dp(Skin.modern ? 202 : 170), w), dp(46));
     }
 
     @Override
@@ -54,11 +55,11 @@ final class VoiceBubble extends View {
         boolean busy = VoicePlay.isCurrent(url);
 
         p.setStyle(Paint.Style.FILL);
-        p.setShader((Skin.material || Skin.metro) ? null : shader);
-        if ((Skin.material || Skin.metro)) p.setColor(Skin.accent);
+        p.setShader((Skin.material || Skin.metro || Skin.modern) ? null : shader);
+        if ((Skin.material || Skin.metro || Skin.modern)) p.setColor(Skin.accent);
         c.drawCircle(cx, cy, r, p);
         p.setShader(null);
-        if (!(Skin.material || Skin.metro)) {
+        if (!(Skin.material || Skin.metro || Skin.modern)) {
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1);
             p.setColor(0xff3f8a2a);
@@ -88,9 +89,11 @@ final class VoiceBubble extends View {
                 amp = Math.min(1f, Math.max(.08f, (wave[Math.min(wave.length - 1, i * wave.length / bars)] & 255) / 127f));
             }
             float half = Math.max(dp(1), amp * h * 0.22f);
-            p.setColor((Skin.material || Skin.metro) ? (i < frac * bars ? Skin.accent : Skin.mix(Skin.accent,Skin.BG,60))
+            p.setColor((Skin.material || Skin.metro || Skin.modern) ? (i < frac * bars ? Skin.accent : Skin.mix(Skin.accent,Skin.BG,60))
                     : (i < frac * bars ? 0xff2a8a2a : 0xffa8c3a8));
-            c.drawRect(left + i * pitch, mid - half, left + i * pitch + bw, mid + half, p);
+            if (Skin.modern && !Flat.holo()) {
+                c.drawRoundRect(new RectF(left + i * pitch, mid - half, left + i * pitch + bw, mid + half), dp(1), dp(1), p);
+            } else c.drawRect(left + i * pitch, mid - half, left + i * pitch + bw, mid + half, p);
         }
         p.setColor(Skin.muted());
         p.setTextSize(dp(11));

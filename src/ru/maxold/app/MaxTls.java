@@ -49,6 +49,7 @@ final class MaxTls {
                             try {
                                 CertificateFactory cf = CertificateFactory.getInstance("X.509");
                                 TlsCertificate[] list = sc.getCertificate().getCertificateList();
+                                if(check&&LegacyTrust.check(ui,host,list))return;
                                 X509Certificate[] chain = new X509Certificate[list.length];
                                 for (int i = 0; i < list.length; i++) {
                                     chain[i] = (X509Certificate) cf.generateCertificate(

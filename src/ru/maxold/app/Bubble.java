@@ -22,6 +22,7 @@ final class Bubble extends Drawable {
         line.setStrokeWidth(1);
         line.setColor(mine ? 0xff4f9a2f : 0xff9a9fa8);
         if (Skin.custom) line.setColor(Skin.mix(mine ? Skin.primary : Skin.secondary, 0, 24));
+        if (Skin.dark) line.setColor(Skin.LINE);
     }
 
     /** Ширина хвостика: именно столько внутреннего отступа нужно с этой стороны. */
@@ -36,13 +37,18 @@ final class Bubble extends Drawable {
             top = Skin.mix(base, -1, 85);
             bottom = Skin.mix(base, -1, mine ? 55 : 68);
         }
+        if (Skin.dark) {
+            int base = mine ? (Skin.custom ? Skin.primary : 0xff5ab033) : (Skin.custom ? Skin.secondary : 0xff5b6b80);
+            top = Skin.mix(base, 0, 55);
+            bottom = Skin.mix(base, 0, 68);
+        }
         fill.setShader(new LinearGradient(0, b.top, 0, b.bottom, top, bottom, Shader.TileMode.CLAMP));
     }
 
     @Override
     public void draw(Canvas c) {
         Rect b = getBounds();
-        int t = tailWidth(ctx), r = Skin.dp(ctx, 13);
+        int t = tailWidth(ctx), r = Skin.dp(ctx, AppearanceProfiles.radius(ctx,0));
         body.set(b.left + (mine ? 0 : t), b.top, b.right - (mine ? t : 0), b.bottom - 1);
         float baseY = body.bottom;
         float x0 = mine ? body.right : body.left;      // край тела со стороны хвоста
@@ -71,6 +77,7 @@ final class Bubble extends Drawable {
 
     /** Фон переписки: голубая «льняная» полоска. */
     static Drawable stripes() {
+        if (Skin.modern || Skin.dark) return new android.graphics.drawable.ColorDrawable(Skin.CHAT);
         Bitmap bmp = Bitmap.createBitmap(6, 1, Bitmap.Config.ARGB_8888);
         for (int i = 0; i < 6; i++) bmp.setPixel(i, 0, Skin.custom ?
                 Skin.mix(Skin.secondary, -1, i < 3 ? 87 : 92) : (i < 3 ? 0xffd8e0ec : 0xffe1e8f2));

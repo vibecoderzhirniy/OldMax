@@ -111,11 +111,11 @@ final class Metro {
         public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
     static Drawable bubble(Context c,boolean mine){
-        final int d=dp(c,7);
+        final int d=dp(c,7),radius=dp(c,AppearanceProfiles.radius(c,2));
         return new Glyph(' '){
             public void draw(Canvas c){
                 Rect b=getBounds();p.setColor(mine?Skin.accent:Skin.tonal);
-                c.drawRect(mine?0:d,0,b.right-(mine?d:0),b.bottom,p);
+                if(radius==0)c.drawRect(mine?0:d,0,b.right-(mine?d:0),b.bottom,p);else c.drawRoundRect(new RectF(mine?0:d,0,b.right-(mine?d:0),b.bottom),radius,radius,p);
                 int x=mine?b.right:0,y=mine?b.bottom:0,s=mine?-d:d;
                 path.reset();path.moveTo(x,y);path.lineTo(x+s,y);path.lineTo(x+s,y+s);path.close();c.drawPath(path,p);
             }

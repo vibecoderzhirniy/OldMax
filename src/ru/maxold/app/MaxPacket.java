@@ -273,7 +273,7 @@ static final class MaxError extends IOException {
     }
 
     /** LZ4, блочный формат. */
-    private static byte[] lz4(byte[] s) throws IOException {
+    static byte[] lz4(byte[] s) throws IOException {
         byte[] d = new byte[s.length * 4 + 64];
         int p = 0, n = 0;
         while (p < s.length) {

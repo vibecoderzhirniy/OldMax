@@ -17,3 +17,6 @@
 -dontwarn javax.naming.**
 -keep class ru.maxold.app.KeepAliveService { *; }
 -keep class ru.maxold.app.WebPicture { *; }
+-keep class ru.maxold.app.LegacyTrust { *; }
+
+-keep class ru.maxold.app.Chats$ModernShortcut { *; }

@@ -43,3 +43,11 @@ are in LICENSES/ in the source tree and assets/licenses/ in new APKs.
 Android robot in the OldMax icon and logo (white silhouette on a gradient).
 The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.
 https://creativecommons.org/licenses/by/3.0/
+
+* Lucide Icons 0.468.0 and Feather Icons (ISC/MIT), icons converted to Android Path. See assets/lucide-license.txt. https://lucide.dev/
+
+Universal APK audio-only backend (rtc/liboldvoice.so):
+libjuice (MPL-2.0), https://github.com/paullouisageneau/libjuice/tree/9e07c2bfbcb09229240f784f9f84c47e2526f6ff
+Mbed TLS 3.6.8 (Apache-2.0), https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-3.6.8
+Cisco libsrtp 2.7.0 (BSD-3-Clause), https://github.com/cisco/libsrtp/tree/v2.7.0
+Unmodified upstream source revisions and build instructions in native/voice/build.py.

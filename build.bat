@@ -118,6 +118,8 @@ copy /Y libs\armeabi\liboldwebp.so build\lib\armeabi\ >nul || goto :fail
 copy /Y libs\armeabi\liboldcircle.so build\lib\armeabi\ >nul || goto :fail
 if not exist build\lib\armeabi-v7a mkdir build\lib\armeabi-v7a
 copy /Y build\lib\armeabi\*.so build\lib\armeabi-v7a\ >nul || goto :fail
+if exist libs\armeabi-v7a\libopus.so copy /Y libs\armeabi-v7a\libopus.so build\lib\armeabi-v7a\ >nul
+if exist libs\armeabi-v7a\liboldwebp.so copy /Y libs\armeabi-v7a\liboldwebp.so build\lib\armeabi-v7a\ >nul
 set "EXTRA=lib/armeabi/libopus.so lib/armeabi/liboldwebp.so"
 if exist libs\armeabi\libjingle_peerconnection_so.so (
     copy /Y libs\armeabi\libjingle_peerconnection_so.so build\lib\armeabi-v7a\ >nul || goto :fail

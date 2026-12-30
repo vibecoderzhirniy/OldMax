@@ -4,6 +4,7 @@ import java.io.*;
 
 /** Convert locally. No network protocols in this build of FFmpeg. */
 final class CircleEncoder {
+    static boolean available(MainActivity ui){String abi=android.os.Build.CPU_ABI;return android.os.Build.VERSION.SDK_INT>=14 && ("armeabi-v7a".equals(abi)||"arm64-v8a".equals(abi)) && new File(ui.getApplicationInfo().nativeLibraryDir,"liboldcircle.so").canExecute();}
     static synchronized void convert(MainActivity ui,File source,File target) throws Exception {
         File tool=new File(ui.getApplicationInfo().nativeLibraryDir,"liboldcircle.so");
         if(!tool.canExecute())throw new IOException("Конвертер недоступен. Выберите «Как видео».");

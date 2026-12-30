@@ -1,0 +1,22 @@
+<?xml version="1.0" ?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval" android:dither="true">
+            <gradient android:type="radial" android:gradientRadius="40" android:centerY="0.35" android:startColor="#60BDFF" android:endColor="#1565BC"/>
+            <stroke android:width="1dp" android:color="#0D478D"/>
+        </shape>
+    </item>
+    <item android:top="1dp" android:left="1dp" android:right="1dp" android:bottom="1dp">
+        <shape android:shape="oval" android:dither="true">
+            <solid android:color="#00000000"/>
+            <stroke android:width="1dp" android:color="#55FFFFFF"/>
+        </shape>
+    </item>
+    <item android:id="@+id/aero_horizon" android:top="2dp" android:left="2dp" android:right="2dp">
+        <clip android:gravity="top" android:clipOrientation="vertical">
+            <shape android:shape="oval" android:dither="true">
+                <gradient android:angle="270" android:startColor="#65FFFFFF" android:endColor="#00FFFFFF"/>
+            </shape>
+        </clip>
+    </item>
+</layer-list>

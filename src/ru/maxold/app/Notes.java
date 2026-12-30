@@ -14,6 +14,12 @@ final class Notes {
             // на очень новых системах такого метода нет: уведомление всё равно покажет заголовок
         }
     }
+    static void twoLines(Context c,Notification n,String title,String body){
+        android.widget.RemoteViews row=new android.widget.RemoteViews(c.getPackageName(),R.layout.legacy_note);
+        row.setTextViewText(R.id.note_sender,title);
+        row.setTextViewText(R.id.note_preview,body.length()>220?body.substring(0,220)+"…":body);
+        n.contentView=row;
+    }
     // Keep references to post-Gingerbread classes out of Dalvik's verifier.
     static Notification expanded(Context c,Notification fallback,String who,String text,PendingIntent target){
         try{

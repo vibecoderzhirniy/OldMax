@@ -134,13 +134,13 @@ final class ChatTools {
 
         if (value <= 0) return "";
 
-        Calendar now = Calendar.getInstance();
-        Calendar date = Calendar.getInstance();
+        Calendar now = Calendar.getInstance(DisplayTime.zone());
+        Calendar date = Calendar.getInstance(DisplayTime.zone());
 
         date.setTimeInMillis(value);
 
         if (sameDay(now, date)) {
-            return new SimpleDateFormat(
+            return DisplayTime.format(
                     "HH:mm", RU
             ).format(new Date(value));
         }
@@ -152,20 +152,20 @@ final class ChatTools {
         if (sameDay(now, date)) return "Вчера";
 
         if (year == date.get(Calendar.YEAR)) {
-            return new SimpleDateFormat(
+            return DisplayTime.format(
                     "dd.MM", RU
             ).format(new Date(value));
         }
 
-        return new SimpleDateFormat(
+        return DisplayTime.format(
                 "dd.MM.yy", RU
         ).format(new Date(value));
     }
 
     static String day(long value) {
 
-        Calendar now = Calendar.getInstance();
-        Calendar date = Calendar.getInstance();
+        Calendar now = Calendar.getInstance(DisplayTime.zone());
+        Calendar date = Calendar.getInstance(DisplayTime.zone());
 
         date.setTimeInMillis(value);
 
@@ -175,7 +175,7 @@ final class ChatTools {
 
         if (sameDay(now, date)) return "Вчера";
 
-        return new SimpleDateFormat(
+        return DisplayTime.format(
                 "d MMMM yyyy", RU
         ).format(new Date(value));
     }

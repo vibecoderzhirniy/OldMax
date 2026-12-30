@@ -81,19 +81,24 @@ final class ChatExtras {
         try {
             switch(i){
             case 3: new StickerPicker(this).open(); break;
-            case 4:
-                Intent camera=new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
-                camera.putExtra(MediaStore.EXTRA_DURATION_LIMIT,60);
-                camera.putExtra(MediaStore.EXTRA_SIZE_LIMIT,12000000L);
-                camera.putExtra(MediaStore.EXTRA_VIDEO_QUALITY,0);
-                pick(camera,80); break;
-            case 5: albumText="";album.clear(); another(); break;
+            case 4: if(CircleEncoder.available(ui))new CircleUi.Recorder(this).show();else systemCircle();break;
+            case 11: Micro.tools(ui); break;
+            case 5: albumText="";album.clear(); new AlbumPicker(this).open(); break;
             case 6: pollForm(); break;
             case 7: contacts(); break;
             case 8: location(); break;
-            case 9: confirm("Создать конференцию MAX? Для участия нужен совместимый клиент или браузер. Ссылка не отправится автоматически.",this::conference); break;
+            case 9: confirm("Создать конференцию MAX? Ссылка останется у вас, пока вы сами не отправите её в чат.",this::conference); break;
             case 10: pick(new Intent(Intent.ACTION_PICK,MediaStore.Video.Media.EXTERNAL_CONTENT_URI),82); break;
             }
+        } catch(Exception e){ note("Нет подходящего приложения"); }
+    }
+    void systemCircle() {
+        try {
+            Intent camera=new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+            camera.putExtra(MediaStore.EXTRA_DURATION_LIMIT,60);
+            camera.putExtra(MediaStore.EXTRA_SIZE_LIMIT,12000000L);
+            camera.putExtra(MediaStore.EXTRA_VIDEO_QUALITY,0);
+            pick(camera,80);
         } catch(Exception e){ note("Нет подходящего приложения"); }
     }
     void pick(Intent intent,int code) {
@@ -106,7 +111,7 @@ final class ChatExtras {
     }
     void result(int code,Uri uri) {
         if(!active())return;
-        if(code!=81) { if(uri!=null)previewVideo(uri,code==80); return; }
+        if(code!=81) { if(uri!=null)previewVideo(uri,code==80 && CircleEncoder.available(ui)); return; }
         if(uri!=null && !album.contains(uri))album.add(uri);
         if(album.isEmpty())return;
         EditText caption=new EditText(ui);
@@ -125,7 +130,7 @@ final class ChatExtras {
                     return ()->{album.clear();owner.sent(reply);};
                 });
             });
-        if(album.size()<10)b.setNeutralButton("Ещё фото",(d,i)->{albumText=caption.getText().toString();another();});
+        if(album.size()<10)b.setNeutralButton("Ещё фото",(d,i)->{albumText=caption.getText().toString();new AlbumPicker(this).open();});
         b.show();
     }
     void previewVideo(Uri uri,boolean circle) {
@@ -135,7 +140,7 @@ final class ChatExtras {
         pane.addView(button("Смотреть / пауза",()->{if(player.isPlaying())player.pause();else player.start();}));
         AlertDialog.Builder b=Skin.dialog(ui).setTitle(circle?"Кружок · до 60 секунд":"Видео")
             .setView(scroll(pane)).setNegativeButton("Отмена",null);
-        if(!circle)b.setNeutralButton("Кружком",(d,i)->uploadVideo(uri,true,player.getDuration()));
+        if(!circle&&CircleEncoder.available(ui))b.setNeutralButton("Кружком",(d,i)->uploadVideo(uri,true,player.getDuration()));
         if(circle)b.setNeutralButton("Как видео",(d,i)->uploadVideo(uri,false,player.getDuration()));
         b.setPositiveButton(circle?"Кружком":"Видео",(d,i)->uploadVideo(uri,circle,player.getDuration()));
         AlertDialog dialog=b.create();
@@ -260,7 +265,7 @@ final class ChatExtras {
         form.addView(title);form.addView(options);
         CheckBox multi=new CheckBox(ui),again=new CheckBox(ui);
         multi.setText("Несколько вариантов");again.setText("Можно отозвать голос");
-        for(CheckBox c:new CheckBox[]{multi,again}){c.setTextColor(Skin.INK);form.addView(c);}
+        for(CheckBox c:new CheckBox[]{multi,again}){Flat.checkbox(c);c.setTextColor(Skin.INK);form.addView(c);}
         AlertDialog dialog=Skin.dialog(ui).setTitle("Опрос · видимые голоса").setView(scroll(form))
             .setPositiveButton("Создать",null).setNegativeButton("Отмена",null).show();
         dialog.getButton(-1).setOnClickListener(v->{
@@ -370,43 +375,219 @@ final class ChatExtras {
     static boolean isConference(String url){
         return url!=null && url.matches("https://max[.]ru/joincall/[A-Za-z0-9_-]{1,512}");
     }
+    private static final java.util.regex.Pattern CONFERENCE=java.util.regex.Pattern.compile(
+        "(?:^|[\\s(«])((?:https://max[.]ru/joincall/)[A-Za-z0-9_-]{1,512})(?=$|[\\s)»,!]|[.](?:$|\\s))");
+    static String findConference(String text){
+        if(text==null||!text.contains("max.ru/joincall/"))return null;
+        java.util.regex.Matcher m=CONFERENCE.matcher(text);
+        return m.find()?m.group(1):null;
+    }
+    boolean rtc(){
+        if(!CallSupport.available())return false;
+        try{Class.forName("ru.maxold.app.RtcCall",false,ui.getClassLoader());return true;}
+        catch(Throwable missing){return false;}
+    }
     void callMenu(){
-        List<String> options=new ArrayList<>(Arrays.asList("Журнал этого чата","Создать конференцию","Ссылка или QR"));
+        List<String> options=new ArrayList<>();
+        List<Runnable> actions=new ArrayList<>();
+        boolean old=android.os.Build.VERSION.SDK_INT<11;
+        boolean modern=rtc(),legacy=CallSupport.legacy(ui);
         long peer=owner.peer(chat);
-        try{
-            Class.forName("ru.maxold.app.RtcCall",false,ui.getClassLoader());
-            options.add("Проверить аудио на телефоне");
-            options.add("Проверить видео на телефоне");
-            if(peer>0 && "DIALOG".equals(chat.get("type"))){
-                options.add("Аудиозвонок MAX · тест");
-                options.add("Видеозвонок MAX · тест");
+        if(modern&&peer>0&&"DIALOG".equals(chat.get("type"))){
+            options.add("Аудиозвонок");actions.add(()->startCall(peer,false));
+            options.add("Видеозвонок");actions.add(()->startCall(peer,true));
+        }
+        if(modern&&num(id)!=0&&"CHAT".equals(chat.get("type"))){
+            options.add("Войти в звонок группы");actions.add(this::groupCall);
+        }
+        if(modern){options.add("Войти по ссылке");actions.add(()->promptConference(ui));}
+        options.add("Показать QR по ссылке");
+        actions.add(()->{
+            EditText input=new EditText(ui);input.setHint("https://max.ru/joincall/…");input.setSingleLine(true);
+            Skin.dialog(ui).setTitle("Ссылка на звонок MAX").setView(input).setNegativeButton("Отмена",null)
+                .setPositiveButton("Далее",(a,b)->showConference(input.getText().toString().trim(),false)).show();
+        });
+        options.add("Создать конференцию");actions.add(()->choose(9));
+        options.add("Журнал этого чата");actions.add(this::callHistory);
+        if(legacy||modern){
+            options.add("Проверить аудио на телефоне");actions.add(()->startCall(0,false));
+            if(modern){
+                options.add("Проверить видео на телефоне");actions.add(()->startCall(0,true));
+            }else{
+                options.add("Проверить связь с MAX");actions.add(()->async(()->{
+                    MaxTls test=new MaxTls(ui,"videowebrtc.okcdn.ru",443,true,true);test.close();
+                    return ()->note("Сервер звонков MAX доступен");
+                }));
+                if(!old&&peer>0&&"DIALOG".equals(chat.get("type"))){
+                    options.add("Аудиозвонок MAX · тест");actions.add(()->startCall(peer,false));
+                }
             }
-        }catch(Throwable ignored){}
-        Skin.dialog(ui).setTitle("Звонки MAX")
-            .setItems(options.toArray(new String[0]),(d,i)->{
-                if(i>=3){
-                    confirm(i==3?"Проверить микрофон и WebRTC локально?":i==4?"Проверить камеру и микрофон локально без отправки?":(i==6?"Видеозвонок":"Аудиозвонок")+" контакту "+owner.title(chat)+"?",()->{
-                        try{Class.forName("ru.maxold.app.RtcCall").getMethod("start",MainActivity.class,long.class,boolean.class)
-                            .invoke(null,ui,i<=4?0L:peer,i==4||i==6);}
-                        catch(Throwable e){note("WebRTC недоступен");}
-                    });
-                    return;
-                }
-                if(i==0)callHistory();
-                else if(i==1)choose(9);
-                else{
-                    EditText input=new EditText(ui);
-                    input.setHint("https://max.ru/joincall/…");
-                    input.setSingleLine(true);
-                    Skin.dialog(ui).setView(input).setNegativeButton("Отмена",null)
-                        .setPositiveButton("Показать",(a,b)->showConference(input.getText().toString().trim(),false)).show();
-                }
+            if(!old){
+                options.add("Проверить входящий звонок");actions.add(()->{
+                    try{Class.forName(CallSupport.engine()).getMethod("testIncoming",MainActivity.class).invoke(null,ui);}
+                    catch(Throwable e){note("Тест недоступен");}
+                });
+            }
+        }
+        Skin.dialog(ui).setTitle(old?"На Android 2.3 звонки пока не работают":"Звонки MAX")
+            .setItems(options.toArray(new String[0]),(d,i)->actions.get(i).run()).show();
+    }
+    void startCall(long peer,boolean video){
+        String title=peer==0?(video?"Проверить камеру и микрофон без отправки?":"Проверить микрофон без отправки?"):
+            (video?"Видеозвонок":"Аудиозвонок")+" контакту "+owner.person(peer)+"?";
+        confirm(title,()->{
+            try{Class.forName(CallSupport.engine()).getMethod("start",MainActivity.class,long.class,boolean.class)
+                .invoke(null,ui,peer,video);}
+            catch(Throwable e){note("Модуль звонков недоступен");}
+        });
+    }
+    static void enter(MainActivity ui,String url,String name){
+        if(!isConference(url))return;
+        if(!CallSupport.available()){
+            Skin.dialog(ui).setTitle("Конференция MAX").setMessage("Для звонков нужен Android 4.1 или новее с модулем WebRTC.")
+                .setPositiveButton("Закрыть",null).show();return;
+        }
+        Skin.dialog(ui).setTitle(name).setMessage(CONFERENCE_WARNING+"Войти в звонок с выключенными микрофоном и камерой?")
+            .setNegativeButton("Отмена",null).setPositiveButton("Войти",(d,i)->{
+                try{Class.forName("ru.maxold.app.RtcCall").getMethod("join",MainActivity.class,String.class,String.class)
+                    .invoke(null,ui,url.substring(url.lastIndexOf('/')+1),name);}
+                catch(Throwable e){Toast.makeText(ui,"Не удалось открыть конференцию",Toast.LENGTH_LONG).show();}
             }).show();
+    }
+    void join(String url,String name){if(active())enter(ui,url,name);}
+    static String normalizeConference(String text){
+        if(text==null)return null;
+        text=text.trim();
+        if(text.startsWith("max.ru/joincall/"))text="https://"+text;
+        if(text.endsWith("/"))text=text.substring(0,text.length()-1);
+        return isConference(text)?text:findConference(text);
+    }
+    static void promptConference(MainActivity ui){
+        EditText field=new EditText(ui);field.setSingleLine(true);field.setHint("https://max.ru/joincall/…");
+        field.setTextColor(Skin.INK);field.setHintTextColor(Skin.FADED);
+        AlertDialog form=Skin.dialog(ui).setTitle("Войти в звонок по ссылке").setView(field)
+            .setPositiveButton("Далее",null).setNegativeButton("Отмена",null).show();
+        form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String url=normalizeConference(field.getText().toString());
+            if(url==null){field.setError("Нужна ссылка max.ru/joincall/…");return;}
+            form.dismiss();enter(ui,url,"Конференция MAX");
+        });
+    }
+    static final String[] CALL_FIELDS={"videoConversation","activeCall","videoChat","videoConference","callInfo","activeVideoChat"};
+    static boolean live(Map<?,?> call){
+        return !Boolean.TRUE.equals(call.get("ended"))&&num(call.get("endTime"))<=0&&str(call.get("hangupType")).isEmpty();
+    }
+    static boolean hasCall(Map<?,?> chat){
+        for(String field:CALL_FIELDS){
+            Map<?,?> call=obj(chat.get(field));
+            if(live(call)&&(activeLink(call)!=null||!str(call.get("conversationId")).isEmpty()))return true;
+        }
+        return false;
+    }
+    static String activeLink(Map<?,?> call){
+        return live(call)?savedLink(call):null;
+    }
+    // A conference URL in call history can be reused after an individual participant left.
+    static String savedLink(Map<?,?> call){
+        String link=str(call.get("joinLink"));
+        if(link.matches("[A-Za-z0-9_-]{1,512}"))link="joincall/"+link;
+        if(link.startsWith("joincall/"))link="https://max.ru/"+link;
+        return normalizeConference(link);
+    }
+    static String attachmentLink(Map<?,?> attach){
+        String kind=Attachments.type(attach);
+        if("CALL".equals(kind))return savedLink(attach);
+        return "SHARE".equals(kind)?normalizeConference(str(attach.get("url"))):null;
+    }
+    void joinInvite(Chats.GroupInvite call){
+        confirm(CONFERENCE_WARNING+"Войти в звонок группы с выключенными микрофоном и камерой?",()->{
+            if(owner.invite(num(id))!=call){note("Приглашение устарело");return;}
+            try{Class.forName("ru.maxold.app.RtcCall").getMethod("joinInvite",MainActivity.class,String.class,String.class,long.class,String.class)
+                .invoke(null,ui,call.session,call.vcp,call.caller,owner.title(chat));}
+            catch(Throwable e){note("Приглашение недоступно");}
+        });
+    }
+    static long onlyPeer(Map<?,?> group,long me){
+        if(!"CHAT".equals(group.get("type"))||num(group.get("participantsCount"))!=2)return 0;
+        Map<?,?> members=obj(group.get("participants"));
+        if(members.size()!=2)return 0;
+        boolean present=false;long other=0;
+        for(Object key:members.keySet()){
+            long member=num(key);
+            if(member==me)present=true;else other=member;
+        }
+        return present&&other>0?other:0;
+    }
+    static final String CONFERENCE_WARNING="Конференции в разработке. Звук через медиасервер MAX пока не работает.\n\n";
+    void groupCall(){
+        long other=onlyPeer(chat,owner.me);
+        if(other==0){openConference();return;}
+        Skin.dialog(ui).setTitle(owner.title(chat)).setItems(new String[]{
+            "Позвонить напрямую · "+owner.person(other),"Конференция · в разработке"
+        },(d,i)->{if(i==0)startCall(other,false);else openConference();}).show();
+    }
+    void openConference(){
+        Chats.GroupInvite call=owner.invite(num(id));
+        if(call!=null){joinInvite(call);return;}
+        note("Проверяю активный звонок группы…");
+        async(()->{
+            List<?> chats;
+            try{chats=list(ui.client().request(48,map("chatIds",Collections.singletonList(id))).get("chats"));}
+            catch(MaxPacket.MaxError unsupported){chats=Collections.singletonList(chat);}
+            if(chats.isEmpty())chats=Collections.singletonList(chat);
+            for(Object item:chats){
+                Map<?,?> fresh=obj(item);
+                if(num(id)!=num(fresh.get("id")))continue;
+                for(String field:CALL_FIELDS){
+                    Map<?,?> info=obj(fresh.get(field));
+                    String url=activeLink(info);
+                    if(url!=null){
+                        android.util.Log.i("OldMaxTrace","group room found, participants="+list(info.get("previewParticipantIds")).size());
+                        return ()->{owner.updateGroupBanner(fresh);join(url,owner.title(chat));};
+                    }
+                    String session=str(info.get("conversationId"));
+                    if(!session.isEmpty()&&live(info)){
+                        return ()->confirm("Получить ссылку для входа в текущий звонок? В чат она не отправится.",()->async(()->{
+                            String link=activeLink(ui.client().request(84,map("conversationId",session)));
+                            return ()->{if(link==null)note("MAX не выдал ссылку на звонок");else join(link,owner.title(chat));};
+                        }));
+                    }
+                }
+            }
+            // Only offer recent links from this group, never automatically join a posted link.
+            Map<?,?> history=ui.client().request(49,map("chatId",id,"from",System.currentTimeMillis(),
+                "forward",0,"backward",50,"getMessages",true));
+            Map<String,Long> links=new LinkedHashMap<>();
+            for(Object entry:list(history.get("messages"))){
+                Map<?,?> message=obj(entry);
+                String url=normalizeConference(str(message.get("text")));
+                for(Object item:list(message.get("attaches"))){
+                    Map<?,?> attach=obj(item);
+                    String attached=attachmentLink(attach);
+                    if(attached!=null)url=attached;
+                }
+                if(url!=null&&(!links.containsKey(url)||links.get(url)<num(message.get("time"))))links.put(url,num(message.get("time")));
+            }
+            return ()->{
+                Chats.GroupInvite latest=owner.invite(num(id));
+                if(latest!=null)joinInvite(latest);
+                else if(!links.isEmpty()){
+                    List<String> urls=new ArrayList<>(links.keySet());
+                    Collections.sort(urls,(a,b)->links.get(b).compareTo(links.get(a)));
+                    String[] labels=new String[urls.size()];
+                    for(int i=0;i<urls.size();i++)labels[i]="Приглашение · "+DisplayTime.format("dd.MM HH:mm").format(new Date(links.get(urls.get(i))));
+                    Skin.dialog(ui).setTitle("Ссылки из последних сообщений").setItems(labels,(d,i)->join(urls.get(i),owner.title(chat))).show();
+                }else Skin.dialog(ui).setTitle("Звонок группы")
+                    .setMessage("Нет активного приглашения. Когда поступит групповой вызов, его можно принять здесь без ссылки.")
+                    .setPositiveButton("Ввести ссылку",(d,i)->promptConference(ui)).setNegativeButton("Закрыть",null).show();
+            };
+        });
     }
     void showConference(String url,boolean canSend){
         if(!active())return;
         if(!isConference(url)){note("Нужна ссылка на конференцию MAX");return;}
         LinearLayout body=box();
+        if(rtc())body.addView(button("Войти в OldMax",()->join(url,"Конференция MAX")));
         try{
             android.util.DisplayMetrics screen=ui.getResources().getDisplayMetrics();
             int side=Math.min(360,Math.min(screen.widthPixels-Skin.dp(ui,64),
@@ -423,7 +604,7 @@ final class ChatExtras {
             ImageView image=new ImageView(ui);image.setImageBitmap(bitmap);
             body.addView(image,new LinearLayout.LayoutParams(-1,side));
         }catch(Exception e){note("QR-код недоступен");}
-        body.addView(Skin.text(ui,"Для участия откройте ссылку в совместимом клиенте или отсканируйте код другим устройством.",13,Skin.INK));
+        body.addView(Skin.text(ui,"Можно открыть ссылку в другом приложении или отсканировать код.",13,Skin.INK));
         body.addView(button("Скопировать ссылку",()->{
             ((android.text.ClipboardManager)ui.getSystemService(Context.CLIPBOARD_SERVICE)).setText(url);
             note("Ссылка скопирована");
@@ -444,7 +625,7 @@ final class ChatExtras {
             for(Object entry:list(ui.client().request(163,map("callHistorySync",0)).get("callHistoryItems"))){
                 Map<?,?> c=obj(entry);
                 if(!String.valueOf(id).equals(String.valueOf(c.get("chatId"))))continue;
-                calls.add(new java.text.SimpleDateFormat("dd.MM HH:mm").format(new Date(num(c.get("time"))))+
+                calls.add(DisplayTime.format("dd.MM HH:mm").format(new Date(num(c.get("time"))))+
                     " · "+(num(c.get("callerId"))==owner.me?"Исходящий":"Входящий")+" · "+("VIDEO".equals(c.get("callType"))?"Видео · ":"")+duration(num(c.get("durationMs"))));
             }
             return ()->{if(calls.isEmpty())note("Нет звонков в этом чате");

@@ -1,0 +1,6 @@
+<resources>
+    <style name="OldMaxDrawerMotion"><item name="android:windowEnterAnimation">@anim/drawer_enter</item><item name="android:windowExitAnimation">@anim/drawer_exit</item></style>
+    <style name="OldMaxDrawerLite"><item name="android:windowEnterAnimation">@anim/drawer_enter_lite</item><item name="android:windowExitAnimation">@anim/drawer_exit_lite</item></style>
+    <style name="OldMaxDialogMotion"><item name="android:windowEnterAnimation">@anim/panel_enter</item><item name="android:windowExitAnimation">@anim/panel_exit</item></style>
+    <style name="OldMaxDialogLite"><item name="android:windowEnterAnimation">@anim/panel_enter_lite</item><item name="android:windowExitAnimation">@anim/panel_exit_lite</item></style>
+</resources>

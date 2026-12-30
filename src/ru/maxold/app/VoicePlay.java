@@ -15,6 +15,7 @@ final class VoicePlay {
     private static String url;
     private static AudioTrack track;
     private static int total, generation;
+    private static int speed=1;
     private static boolean loading, playing;
 
     static synchronized boolean isLoading(String u) { return loading && u.equals(url); }
@@ -43,6 +44,13 @@ final class VoicePlay {
     }
 
     static synchronized void stop() { release(); }
+    static android.view.View mini(MainActivity ui){
+        android.widget.LinearLayout bar=new android.widget.LinearLayout(ui);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Skin.BAR);
+        android.widget.Button play=Skin.button(ui,"▶",Skin.GLASS,0,15),rate=Skin.button(ui,"1×",Skin.GLASS,0,12),close=Skin.button(ui,"×",Skin.GLASS,0,16);android.widget.TextView label=Skin.text(ui,"Голосовое",12,Skin.INK);bar.addView(play);bar.addView(label,new android.widget.LinearLayout.LayoutParams(0,-2,1));bar.addView(rate);bar.addView(close);
+        bar.setVisibility(android.view.View.GONE);
+        play.setOnClickListener(v->{synchronized(VoicePlay.class){if(url!=null)toggle(ui,url);}});close.setOnClickListener(v->stop());rate.setOnClickListener(v->{synchronized(VoicePlay.class){speed=speed%3+1;if(track!=null)try{track.setPlaybackRate(RATE*(speed+1)/2);}catch(Exception ignored){speed=1;}rate.setText(speed==1?"1×":speed==2?"1.5×":"2×");}});
+        bar.post(new Runnable(){public void run(){if(bar.getWindowToken()==null)return;synchronized(VoicePlay.class){boolean active=url!=null;if(active)progress(url);int visible=url==null?android.view.View.GONE:android.view.View.VISIBLE;if(bar.getVisibility()!=visible)bar.setVisibility(visible);if(active){String glyph=playing?"Ⅱ":"▶",title=loading?"Загрузка голосового…":"Голосовое сообщение",speedText=speed==1?"1×":speed==2?"1.5×":"2×";if(!glyph.contentEquals(play.getText()))play.setText(glyph);if(!title.contentEquals(label.getText()))label.setText(title);if(!speedText.contentEquals(rate.getText()))rate.setText(speedText);}}bar.postDelayed(this,500);}});return bar;
+    }
 
     private static void release() {
         generation++;
@@ -50,6 +58,7 @@ final class VoicePlay {
         playing = false;
         url = null;
         total = 0;
+        speed=1;
         if (track != null) {
             try { track.stop(); } catch (Exception ignored) { }
             track.release();

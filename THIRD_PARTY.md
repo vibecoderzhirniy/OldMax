@@ -20,3 +20,7 @@
 Решения по протоколу, опкодам и работе с API MAX адаптированы на основе открытых клиентов **[Lovit-iOS](https://github.com/Computershik73/Lovit-iOS)** (© 2026 Computershik) и **Komet**, распространяемых под лицензией **GNU GPL-3.0**.
 
 Формат запросов управления участниками сверялся с [MAX CLI](https://github.com/WireCatLabs/max-cli). Сведения об авторах и лицензиях приведены в [NOTICE](NOTICE), тексты лицензий — в [LICENSES](LICENSES/).
+
+### Кружки
+
+FFmpeg 5.1.7 (https://ffmpeg.org/releases/ffmpeg-5.1.7.tar.xz) и x264 (https://code.videolan.org/videolan/x264/-/archive/stable/x264-stable.tar.gz), GPL-2.0-or-later. Исходные архивы и изменения для Android в native/circle/build.sh и соседних архивах. Запустить bash build.sh из native/circle перед первой сборкой APK. Требуются Git Bash, MSYS make, Android NDK r16b. Сеть и внешние протоколы FFmpeg отключены. Конвертер собран с платформой android-14 под ARMv5TE, запуск на API 9 не подтверждён.

@@ -35,6 +35,10 @@ final class Attachments {
     }
 
     static String describe(Map<?,?> a) {
+        if("CONTROL".equals(type(a))&&"system".equals(a.get("event"))){
+            String event=first(a,"shortMessage","message");
+            if(event!=null)return event;
+        }
         if("CALL".equals(type(a))){
             long ms=ChatTools.number(a.get("durationMs"));
             if(ms<=0)ms=ChatTools.number(a.get("duration"));

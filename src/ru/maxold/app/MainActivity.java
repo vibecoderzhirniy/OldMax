@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle b) {
         super.onCreate(b);
+        DisplayTime.offset=getSharedPreferences("appearance",0).getInt("displayOffset",0);
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             public void uncaughtException(Thread t, Throwable e) {
                 try {
@@ -88,7 +89,7 @@ public class MainActivity extends Activity {
         w.setBackgroundDrawable(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {0xffe6f8d8, 0xffbfe6a2, 0xff86cc5c}));
-        if(Skin.metro || Skin.material)w.setBackgroundColor(Skin.BG);
+        if(Skin.metro || Skin.material || Skin.modern || Skin.dark)w.setBackgroundColor(Skin.BG);
         Skin.pad(w, 20, 22);
         w.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
         ImageView logo = new ImageView(this);
@@ -110,7 +111,7 @@ public class MainActivity extends Activity {
         Button start = Skin.button(this, "Начать общение", Skin.GREEN, 0xff3f8a2a, 17);
         start.setBackgroundDrawable(Skin.glossy(this, Skin.GREEN, 24, 0xff3f8a2a));
         start.setTextColor(0xffffffff);
-        if(!Skin.metro)start.setShadowLayer(1, 0, 1, 0xff2c6a14);
+        if(!Skin.metro && !Skin.modern)start.setShadowLayer(1, 0, 1, 0xff2c6a14);
         Skin.pad(start, 12, 12);
         act.addView(start, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout small = new LinearLayout(this);
@@ -146,7 +147,7 @@ public class MainActivity extends Activity {
         input.setTextSize(18);
         input.setTextColor(Skin.INK);
         input.setBackgroundDrawable(Skin.glossy(this, new int[] {0xffeeeeee, 0xffffffff}, 8, 0xff7fbf6a));
-        if(Skin.metro || Skin.material)input.setBackgroundDrawable(Skin.field(this));
+        if(Skin.metro || Skin.material || Skin.modern || Skin.dark)input.setBackgroundDrawable(Skin.field(this));
         if(Skin.metro)input.setHintTextColor(Skin.FADED);
         Skin.pad(input, 8, 10);
         button = Skin.button(this, "", Skin.GREEN, 0xff3f8a2a, 16);
@@ -268,6 +269,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if(stopMedia!=null)stopMedia.run();
+        if(ringing!=null)ringing.clear();
         handler.removeCallbacks(ping);
         if (chats != null) chats.shutdown();
         stopService(new android.content.Intent(this, KeepAliveService.class));
@@ -504,10 +507,29 @@ public class MainActivity extends Activity {
     }
 
     Chats chats;
+    private Snow snow;
+    boolean snowEnabled(){return getSharedPreferences("appearance",0).getBoolean("snow",false);}
+    void showChatsView(View view){
+        snow=null;
+        setContentView(view);
+        updateSnow();
+    }
+    void updateSnow(){
+        if(snow!=null && snow.getParent()!=null)((android.view.ViewGroup)snow.getParent()).removeView(snow);
+        snow=null;
+        if(!snowEnabled())return;
+        snow=new Snow(this);
+        addContentView(snow,new android.view.ViewGroup.LayoutParams(-1,-1));
+    }
     private float swipeX,swipeY;
     private boolean swiping;
 
+    interface Invitation { void resume(android.content.Intent intent); void clear(); }
+    Invitation ringing;
     Runnable stopMedia;
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        return Micro.volume(this,e) || super.dispatchKeyEvent(e);
+    }
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){
         if(Skin.metro && motion()!=0)Metro.touch(getWindow().getDecorView(),e);
         int action=e.getAction();
@@ -534,6 +556,10 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(android.content.Intent intent){
         super.onNewIntent(intent);
         setIntent(intent);
+        if(intent.hasExtra("answerCall") || intent.hasExtra("openCall")){
+            if(foreground && ringing!=null)ringing.resume(intent);
+            return;
+        }
         if(chats!=null)chats.notification(intent);
     }
 
@@ -565,8 +591,10 @@ public class MainActivity extends Activity {
             open.setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
             android.app.PendingIntent target=android.app.PendingIntent.getActivity(this,0,open,android.app.PendingIntent.FLAG_UPDATE_CURRENT);
             Notes.info(n,this,who,text,target);
-            if(android.os.Build.VERSION.SDK_INT>=16 && getSharedPreferences("appearance",0).getBoolean("expanded",false))
-                n=Notes.expanded(this,n,who,text,target);
+            if(getSharedPreferences("appearance",0).getBoolean("expanded",false)){
+                if(android.os.Build.VERSION.SDK_INT>=16)n=Notes.expanded(this,n,who,text,target);
+                else Notes.twoLines(this,n,who,text);
+            }
             n.flags |= android.app.Notification.FLAG_AUTO_CANCEL;
             n.defaults |= android.app.Notification.DEFAULT_LIGHTS;
             if(!muted)n.defaults |= android.app.Notification.DEFAULT_SOUND;
@@ -577,6 +605,7 @@ public class MainActivity extends Activity {
     }
 
     int motion() {
+        if(Micro.lowMemory(this))return 0;
         int level = prefs.getInt("motion",prefs.contains("anim") ? (prefs.getBoolean("anim",false) ? 2 : 0) : 1);
         return Math.max(0,Math.min(2,level));
     }
@@ -600,6 +629,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
+        if(request==85 && chats!=null){chats.wallpaperPicked(result==RESULT_OK&&data!=null?data.getData():null);return;}
+        if((request==83||request==84) && chats!=null){
+            chats.storyPicked(result==RESULT_OK && data!=null?data.getData():null,request==84);return;
+        }
         if(request>=80 && request<=82 && chats!=null){
             ChatExtras target=chats.picker;
             chats.picker=null;
@@ -695,6 +728,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        Micro.apply(this);
+        if(ringing!=null)ringing.resume(getIntent());
         try {
             ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(1);
         } catch (Exception ignored) {

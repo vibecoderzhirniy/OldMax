@@ -8,11 +8,25 @@ import java.util.*;
 
 /** Загрузка картинок по HTTPS через наш TLS. */
 final class Photos {
-    private static final Map<String, Bitmap> cache = new HashMap<String, Bitmap>();
+    // Main thread only. Keep the most recent previews when a long album fills the cache.
+    private static final Map<String, Bitmap> cache = new LinkedHashMap<String, Bitmap>(16,.75f,true);
+    private static final Map<String,List<java.lang.ref.WeakReference<ImageView>>> pendingPhotos=new HashMap<>();
+    private static int cacheBytes;
+    private static int bytes(Bitmap image){return image.getRowBytes()*image.getHeight();}
+    private static void remember(MainActivity ui,String key,Bitmap image){
+        Bitmap old=cache.put(key,image);
+        cacheBytes+=bytes(image)-(old==null?0:bytes(old));
+        int max=Micro.lowMemory(ui)?512*1024:3*1024*1024;
+        Iterator<Bitmap> it=cache.values().iterator();
+        while((cacheBytes>max||cache.size()>24)&&it.hasNext()){
+            cacheBytes-=bytes(it.next());it.remove();
+        }
+    }
 
     private static final Map<String, Bitmap> small = new LinkedHashMap<String, Bitmap>(16, .75f, true) {
         protected boolean removeEldestEntry(Map.Entry<String, Bitmap> e) { return size() > 80; }
     };
+    private static final Map<String,List<java.lang.ref.WeakReference<ImageView>>> avatarWaiters=new HashMap<>();
     private static final java.util.concurrent.ExecutorService avatars =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
@@ -20,6 +34,9 @@ final class Photos {
         Bitmap ready = small.get(url);
         if (ready != null) { view.setImageBitmap(ready); return; }
         if(ui.offlineMode)return;
+        java.lang.ref.WeakReference<ImageView> waiter=new java.lang.ref.WeakReference<>(view);
+        List<java.lang.ref.WeakReference<ImageView>> pending=avatarWaiters.get(url);if(pending!=null){pending.add(waiter);return;}
+        ArrayList<java.lang.ref.WeakReference<ImageView>> first=new ArrayList<>();first.add(waiter);avatarWaiters.put(url,first);
         avatars.execute(new Runnable() {
             public void run() {
                 try {
@@ -29,49 +46,58 @@ final class Photos {
                             b.getHeight() * 96 / side, true);
                     final Bitmap got = b;
                     ui.runOnUiThread(new Runnable() {
-                        public void run() { small.put(url, got); view.setImageBitmap(got); }
+                        public void run() { if(Micro.lowMemory(ui)&&small.size()>=24)small.remove(small.keySet().iterator().next());small.put(url, got);List<java.lang.ref.WeakReference<ImageView>> waiting=avatarWaiters.remove(url);if(waiting!=null)for(java.lang.ref.WeakReference<ImageView> ref:waiting){ImageView target=ref.get();if(target!=null)target.setImageBitmap(got);} }
                     });
-                } catch (Throwable ignored) { }
+                } catch (Throwable ignored) {ui.runOnUiThread(()->avatarWaiters.remove(url));}
             }
         });
     }
 
-    static void show(final MainActivity ui, final String url, final ImageView view) {
-        final boolean full = view instanceof ZoomImage;
+    static void show(MainActivity ui,String url,ImageView view){
+        show(ui,url,view,false);
+    }
+
+    static void show(MainActivity ui,String url,ImageView view,boolean album){
+        boolean full=view instanceof ZoomImage;
+        boolean low=Micro.lowMemory(ui);
+        int max=full?(low?640:1280):album?(low?144:256):(low?240:480);
+        String key=max+"|"+url;
+        Bitmap ready=full?null:cache.get(key);
+        if(ready!=null){view.setImageBitmap(ready);return;}
         view.setImageResource(android.R.drawable.ic_menu_gallery);
-        Bitmap ready = full ? null : cache.get(url);
-        if (ready != null) { view.setImageBitmap(ready); return; }
         if(ui.offlineMode)return;
-        images.execute(new Runnable() {
-            public void run() {
-                Bitmap b = null;
-                String error = null;
-                try { b = load(ui, url, full ? 1280 : 480); }
-                catch (Throwable e) { error = e.getMessage(); }
-                final Bitmap got = b;
-                final String failed = got == null ? "Картинка: " + error : null;
-                ui.runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (failed != null) {
-                            android.widget.Toast.makeText(ui, failed,
-                                    android.widget.Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        if (!full) {
-                            if (cache.size() >= 6) cache.clear();
-                            cache.put(url, got);
-                        }
-                        view.setImageBitmap(got);
-                    }
-                });
-            }
+        java.lang.ref.WeakReference<ImageView> target=new java.lang.ref.WeakReference<>(view);
+        List<java.lang.ref.WeakReference<ImageView>> pending=pendingPhotos.get(key);
+        if(pending!=null){pending.add(target);return;}
+        List<java.lang.ref.WeakReference<ImageView>> waiters=new ArrayList<>();
+        waiters.add(target);pendingPhotos.put(key,waiters);
+        images.execute(()->{
+            Bitmap result=null;
+            String message=null;
+            try{result=load(ui,url,max);}
+            catch(Throwable error){message=error.getMessage();}
+            final Bitmap image=result;
+            final String failure=message;
+            ui.runOnUiThread(()->{
+                if(pendingPhotos.get(key)!=waiters)return;
+                pendingPhotos.remove(key);
+                if(image==null){
+                    if(full&&target.get()!=null)android.widget.Toast.makeText(ui,"Картинка: "+failure,0).show();
+                    return;
+                }
+                if(!full)remember(ui,key,image);
+                for(java.lang.ref.WeakReference<ImageView> ref:waiters){
+                    ImageView dest=ref.get();
+                    if(dest!=null)dest.setImageBitmap(image);
+                }
+            });
         });
     }
 
     private static final java.util.concurrent.ExecutorService images =
             java.util.concurrent.Executors.newSingleThreadExecutor();
 
-    static void clear() { cache.clear(); small.clear(); }
+    static void clear() { cache.clear();cacheBytes=0;pendingPhotos.clear();small.clear(); }
 
     /** Скачивает файл по HTTPS и возвращает сырые байты (для голосовых). */
     public static synchronized byte[] download(MainActivity ui, String address) throws Exception {
